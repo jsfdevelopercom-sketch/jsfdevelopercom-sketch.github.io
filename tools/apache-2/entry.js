@@ -39,12 +39,14 @@
   }
 
   async function admissionKey(row) {
-    const key = JSON.stringify([String(row[0]).trim().toUpperCase(), row[5]]);
+    return fingerprint(JSON.stringify([String(row[0]).trim().toUpperCase(), row[5]]));
+  }
+  async function fingerprint(key) {
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
     return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  function install() {
+  async function install() {
     const app = frame.contentWindow;
     const doc = frame.contentDocument;
     const form = doc.getElementById('panelForm');
@@ -55,6 +57,13 @@
     // Limit the mounted view to the original clinical form and its action dock.
     doc.querySelectorAll('.masthead,.skip-link,#panelControls,#panelHelp,#devPanel,#devBackdrop,#btnDownload,#panelAiDoc iframe').forEach(e => e.remove());
     for (const input of form.querySelectorAll('input,select')) input.autocomplete = 'off';
+
+    // Some Apps Script deployments return to top instead of the parent.
+    // Apply the same frame, origin and callback checks to either route.
+    window.onmessage = event => {
+      if (event.data?.__APACHE_BRIDGE__ === true)
+        app.dispatchEvent(new app.MessageEvent('message', { data:event.data, origin:event.origin, source:event.source }));
+    };
 
     // Accept callbacks only from Google, for the currently mounted bridge.
     // Apps Script may post from a sandbox nested inside the bridge iframe.
@@ -81,12 +90,12 @@
       if (!valid) event.stopImmediatePropagation();
     }, true);
 
-    // Refuse to send to an endpoint overridden in the desktop developer panel.
-    const defaultConnection = () => {
-      const opts = JSON.parse(app.localStorage.getItem('apacheMobileDev') || '{}');
-      return !opts.onlineUrl?.trim() && !opts.onlineSecret?.trim();
-    };
-    if (!defaultConnection()) {
+    // Older builds persisted the defaults as if they were custom overrides.
+    // Pin the destination, not the presence of developer settings or a credential.
+    const connectionUrl = () => app.sanitizeExecUrl(app.currentConn().url);
+    const hospitalUrl = connectionUrl();
+    const defaultConnection = () => hospitalUrl === connectionUrl();
+    if (await fingerprint(hospitalUrl) !== 'cb48286d0834ff95187daffbe2ff6d10d41a4445023db85fe98e3e345d884dc8') {
       show('Custom connection detected. Use a browser with the hospital default connection.');
       return;
     }
@@ -171,9 +180,9 @@
   window.addEventListener('beforeunload', e => {
     if (busy) { e.preventDefault(); e.returnValue = ''; }
   });
-  frame.addEventListener('load', () => {
+  frame.addEventListener('load', async () => {
     frame.className = '';
-    try { install(); }
+    try { await install(); }
     catch { show('Hospital form unavailable. Reload this page before entering data.'); }
   });
   frame.src = '/?panel=form';
