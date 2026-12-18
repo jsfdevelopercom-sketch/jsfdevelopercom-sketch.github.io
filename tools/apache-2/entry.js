@@ -99,19 +99,102 @@
       show('Custom connection detected. Use a browser with the hospital default connection.');
       return;
     }
-    const check = app.bridgeGet;
-    app.bridgeGet = (...args) => {
-      if (!defaultConnection()) throw new Error();
-      const original = check(...args);
-      const verified = original.then(reply => {
-        if (!reply || reply.error || reply.success === false || reply.ok === false ||
-            !(app.looksDuplicate(reply) || reply.duplicate === false || reply.isDuplicate === false ||
-             reply.matches === 0 || Array.isArray(reply.matches) || Array.isArray(reply.duplicates) || app.isOkish(reply))) throw new Error();
-        return reply;
-      });
-      verified._cb = original._cb;
-      return verified;
+    /* Apps Script's HTML bridge needs a second frame and external scripts.
+     * In production those took longer than the old 22 s deadline. Use the
+     * same deployment's JSON interface first. Retry reads only. A lost POST
+     * response can already represent a committed row in the hospital Sheet. */
+    const bridgeWrite = app.bridgePost;
+    async function requestJSON(url, options, timeout) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeout);
+      try {
+        const response = await fetch(url, { ...options, signal: controller.signal,
+          credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer' });
+        if (!response.ok) throw Error('transport');
+        return await response.json();
+      } finally { clearTimeout(timer); }
+    }
+
+    // Select the proven transport before invoking the original row writer.
+    // Never fall back from one write transport to another after dispatch.
+    let useBridge = false;
+    app.bridgePost = (url, payload, options) => {
+      if (url !== hospitalUrl || !defaultConnection()) throw Error('connection');
+      if (useBridge) return bridgeWrite(url, payload, options);
+      return requestJSON(url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body:JSON.stringify(payload)}, options.hardTimeoutMs);
     };
+
+    const identity = () => ({
+      uhid:app.valStr('uhid'), patientName:app.valStr('patientName'), month:app.istMonthYYYYMM()
+    });
+    async function lookup(id) {
+      if (!defaultConnection()) throw Error('connection');
+      const {secret} = app.currentConn();
+      const params = {action:'check', ...id, name:id.patientName, auth:secret, authToken:secret};
+      const url = new URL(hospitalUrl);
+      url.search = new URLSearchParams(params);
+      let reply, bridge = false;
+      try {
+        reply = await requestJSON(url, {}, 30000);
+      } catch {
+        if (!navigator.onLine) throw Error('offline');
+        // Some hospital browsers block cross-origin fetch. The old bridge
+        // remains available, with its origin and callback checks intact.
+        bridge = true;
+        reply = await app.bridgeGet(hospitalUrl, params, {hardTimeoutMs:60000});
+      }
+      if (!reply || reply.ok === false || reply.success === false || reply.error ||
+          (reply.month && reply.month !== id.month)) throw Error('receiver');
+      const duplicate = app.looksDuplicate(reply);
+      if (!duplicate && !(reply.duplicate === false || reply.isDuplicate === false ||
+          reply.matches === 0 || reply.status === 'no_duplicate' ||
+          Array.isArray(reply.matches) || Array.isArray(reply.duplicates))) throw Error('format');
+      return {duplicate, bridge};
+    }
+
+    // Blur and Submit share the same in-flight check. A stale lookup can
+    // never approve a different UHID, name or month. Cache no patient rows.
+    let check;
+    function checkAdmission() {
+      const id = identity();
+      const key = JSON.stringify(id);
+      if (check?.key === key && check.expires > Date.now()) return check.promise;
+      const active = {key, expires:Infinity};
+      check = active;
+      app.setDupStatus('checking', 'Checking admission…');
+      active.promise = lookup(id).then(result => {
+        if (active !== check || JSON.stringify(identity()) !== key) return null;
+        active.expires = Date.now() + 30000;
+        if (result.duplicate) app.setDupStatus('error','Possible duplicate. Check this admission.');
+        else app.setDupStatus('none','No duplicates');
+        return result;
+      }).catch(error => {
+        if (active !== check) return null;
+        check = null;
+        const reason = error.message === 'receiver' || error.message === 'connection'
+          ? 'Google Sheets rejected the check. Verify the hospital connection.'
+          : error.message === 'format' ? 'Google Sheets returned an unrecognized reply.'
+          : 'Could not reach Google Sheets. Check connectivity and retry.';
+        app.setDupStatus('error', reason);
+        return {error:reason};
+      });
+      return active.promise;
+    }
+    for (const id of ['patientName','uhid','patientNameMini','uhidMini']) {
+      const input = doc.getElementById(id);
+      if (!input) continue;
+      input.removeEventListener('blur',app.onBlurTrigger,true);
+      input.removeEventListener('focus',app.onFocusCancel,true);
+      input.addEventListener('input', () => {
+        check = null;
+        app.setDupStatus('', '');
+        if (!busy) show('');
+      });
+      input.addEventListener('blur', () => {
+        if (app.bothFilled() && !busy) checkAdmission();
+      });
+    }
 
     submit.addEventListener('click', async event => {
       event.preventDefault();
@@ -134,19 +217,20 @@
         if (!defaultConnection()) throw new Error();
         form.inert = true;
         show('Checking for an existing admission…');
-        await app.checkDuplicateNow();
-        const result = doc.getElementById('dupIndicator')?.dataset.state;
-        if (result === 'error' || result === 'checking' || result === undefined)
-          return show('Duplicate check unavailable. No entry sent. Retry when connected.');
-        if (result !== 'none' && !confirm('Possible duplicate. Have you verified this is a separate admission?'))
+        const result = await checkAdmission();
+        if (!result || result.error) return show((result?.error || 'Admission changed. Please retry.') + ' No entry sent.');
+        useBridge = result.bridge;
+        if (result.duplicate && !confirm('Possible duplicate. Have you verified this is a separate admission?'))
           return show('No entry sent. Check the admission before continuing.');
         const key = await admissionKey(row);
-        if (!defaultConnection()) throw new Error();
+        if (!defaultConnection() || check?.key !== JSON.stringify(identity()) ||
+            JSON.stringify(app.buildPayloadStrict().sheetRow) !== JSON.stringify(row))
+          return show('Admission changed. Review and submit again. No entry sent.');
         const previous = await claim(key, 'pending');
         if (previous?.state === 'saved') { claimed = true; return show('Already submitted for this admission. No second row sent.'); }
         if (previous) {
           const age = Date.now() - previous.at;
-          if (age < 120000 || result !== 'none' || !confirm(uncertain +
+          if (age < 120000 || result.duplicate || !confirm(uncertain +
               ' Only retry if you have independently verified the previous submission is absent. Retry now?'))
             return show(uncertain);
           const rechecked = await claim(key, 'pending', previous.at);
