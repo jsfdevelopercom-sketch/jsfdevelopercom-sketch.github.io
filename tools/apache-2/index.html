@@ -5,19 +5,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>APACHE II · Adult ICU</title>
+<title>APACHE II · Hospital entry</title>
 <style>
-  body { margin:0; display:flex; flex-direction:column; height:100vh; height:100dvh; font:1rem/1.5 system-ui,sans-serif; background:#f6f5f1 }
-  header { display:flex; align-items:center; justify-content:space-between; background:white; border-bottom:1px solid #d4dfda }
-  a { color:#176352; padding:.75rem 1rem; font-weight:600; text-decoration:none }
-  iframe { display:block; border:0; width:100%; flex:1; min-height:0 }
+  body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; font:1rem/1.4 system-ui,sans-serif; background:#f6f5f1; color:#203932 }
+  header { background:white; border-bottom:1px solid #c8dbd4; display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.65rem 1rem }
+  a { color:#176352; font-weight:650; text-decoration:none; padding:.3rem 0 }
+  button { font:inherit; background:white; border:1px solid #87afa4; border-radius:10px; padding:.5rem .85rem; color:#17483b }
+  #status { padding:.7rem 1rem; background:#fff0da; overflow-wrap:anywhere }
+  #status:empty { display:none }
+  #status[data-saved="true"] { background:#def4ea }
+  iframe { flex:1; width:100%; border:0; min-height:0; visibility:hidden }
+  iframe.ready { visibility:visible }
 </style>
 </head>
 <body>
-<header>
-  <a href="/tools/apache-icu/">‹ APACHE</a>
-  <a href="https://p01--web-preview--mc8f4fqj6c2m.code.run/icu-apache.html?version=2" target="_blank" rel="noopener noreferrer">Open full screen ↗</a>
-</header>
-<iframe title="APACHE II calculator" src="https://p01--web-preview--mc8f4fqj6c2m.code.run/icu-apache.html?version=2" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"></iframe>
+<header><a href="/tools/apache-icu/">‹ APACHE</a><button type="button" id="next" hidden>New patient</button></header>
+<div id="status" role="status" aria-live="polite">Opening the hospital form…</div>
+<iframe title="APACHE II bedside entry" allow="microphone 'none'; camera 'none'" referrerpolicy="no-referrer"></iframe>
+<script src="./entry.js"></script>
 </body>
 </html>
