@@ -91,6 +91,55 @@ def submit(expected):
         raise
 
 
+def check_review():
+    note = frame.locator('#incompleteNote')
+    submit_button = frame.locator('#btnSubmit')
+    result = frame.locator('#resultsCard')
+    assert not note.is_visible() and result.is_visible() and submit_button.is_enabled()
+
+    def edit(key, value):
+        frame.evaluate("""([key,value]) => {
+          const e = document.getElementById(key);
+          e.value=value;
+          e.dispatchEvent(new Event('input',{bubbles:true}));
+        }""", [key, value])
+
+    # Move through every required text/numeric field from Review, including
+    # the two nested observation tabs that Next can skip.
+    for key in ['patientName','uhid','age','sex','admitDate','diagnosis','gcs',
+                'tempF','map','hr','rr','pao2','ph','na','k','cr','wbc','hct']:
+        value = frame.locator('#'+key).input_value()
+        edit(key,'')
+        assert submit_button.is_disabled() and note.is_visible() and not result.is_visible(), key
+        note.locator('button').click()
+        assert frame.locator('#'+key).is_visible(), key
+        edit(key,value)
+        frame.locator('[data-calculator-step="3"]').click()
+        assert submit_button.is_enabled() and not note.is_visible(), key
+
+    for key, invalid, valid in [('age','17','50'),('gcs','16','15'),('gcs','14.5','15'),
+                                ('ph','8','7.404'),('hr','80.1','80'),('diagnosis','=1','Test')]:
+        edit(key,invalid)
+        assert submit_button.is_disabled() and note.is_visible(),key
+        edit(key,valid)
+        assert submit_button.is_enabled() and not note.is_visible(),key
+
+    edit('ph','')
+    edit('hco3','24.25')
+    for key,value in [('cr','1.23'),('k','4.12'),('na','138.5'),('wbc','8.42'),
+                      ('map','82.67'),('hct','42.57'),('tempF','98.62')]:
+        edit(key,value)
+    frame.evaluate("""document.querySelectorAll('input[name=fio2]')[1].click()""")
+    assert submit_button.is_disabled() and 'gradient' in note.inner_text()
+    edit('aagrad','124.5')
+    assert submit_button.is_enabled() and not note.is_visible() and result.is_visible()
+    submit_button.click()
+    page.wait_for_function("document.querySelector('#status').dataset.saved==='true'")
+    page.wait_for_timeout(250)
+    assert submit_button.is_disabled() and not note.is_visible()
+    print('PASS 18 missing fields, correction navigation, bounds, decimals, high FiO2, HCO3 and save lock')
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=shutil.which('chromium'),args=['--no-sandbox','--disable-dev-shm-usage'])
     page = browser.new_page(viewport={'width':390,'height':844},is_mobile=True)
@@ -100,6 +149,7 @@ with sync_playwright() as p:
     frame = load()
     started = time.monotonic()
     enter(identifier)
+    assert not frame.locator('#incompleteNote').is_visible()
     submit('confirmed the APACHE II')
     assert len(writes)==1 and len(reads)==1 and writes[0][1][0]==identifier
     assert len(writes[0][1]) == 9 and writes[0][1][6] == 2 and writes[0][1][8]=='N'
@@ -129,6 +179,10 @@ with sync_playwright() as p:
             submit('has not confirmed')
             assert len(writes)==count+1
         print('PASS lost or negative replies remain unconfirmed, no replay')
+        mode='normal'
+        frame=load()
+        enter(identifier+'precision')
+        check_review()
         mode='fallback'
         frame=load()
         enter(identifier+'fallback')

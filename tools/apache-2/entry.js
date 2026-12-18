@@ -209,10 +209,76 @@
       });
     }
 
+    /* The embedded form toggles data-visible but the host stylesheet ignores
+     * it. Keep the score, correction link and submit gate on one decision,
+     * including when a delayed calculation fires during a Sheets request. */
+    const note = doc.getElementById('incompleteNote');
+    const card = doc.getElementById('resultsCard');
+    const fix = doc.createElement('button');
+    fix.type = 'button';
+    fix.style.cssText = 'width:100%;text-align:left;white-space:normal;color:#813d12';
+    note.replaceChildren(fix);
+    const field = id => doc.getElementById(id);
+    field('age').min = '18';
+    // Preserve actual lab precision. step=0.1 rejected values such as Cr 1.23
+    // after the original scoring function had accepted them.
+    for (const input of form.querySelectorAll('input[type=number]')) {
+      if (!['age','gcs','hr','rr'].includes(input.id)) {
+        input.step = 'any';
+        input.inputMode = 'decimal';
+      }
+    }
+    function problem() {
+      for (const input of form.querySelectorAll('input,select')) {
+        if (input.type === 'radio') {
+          if (input.name === 'mortality' && !app.radioVal('mortality'))
+            return [input,'Select mortality Y or N'];
+          continue;
+        }
+        const label = input.labels?.[0]?.firstChild?.textContent.trim().replace(/\*$/, '') || input.id;
+        if (input.validity.badInput) return [input,'Check ' + label];
+        if (input.required && !input.value.trim()) return [input,'Enter ' + label];
+        if (!input.validity.valid) return [input,label + ' · ' + input.validationMessage];
+        if (input.id === 'ph' && !input.value && !field('hco3').value)
+          return [input,'Enter arterial pH or HCO₃⁻ in Labs'];
+        if (['uhid','patientName','diagnosis'].includes(input.id) && /^[=+@-]/.test(input.value.trim()))
+          return [input,'Remove formula prefix from ' + label];
+      }
+      return null;
+    }
+    const calculate = app.runComputeAndUI;
+    function refresh() {
+      calculate();
+      const issue = problem();
+      const blocked = Boolean(issue || submit.disabled);
+      submit.disabled = blocked || busy || form.inert;
+      card.hidden = blocked;
+      note.hidden = !blocked;
+      note.dataset.visible = String(blocked);
+      if (blocked) fix.textContent = issue?.[1] || app.validateLight().why;
+      return !submit.disabled;
+    }
+    fix.onclick = () => {
+      const [input] = problem() || [];
+      if (!input) return refresh();
+      const step = input.closest('[data-calculator-stage]')?.dataset.calculatorStage;
+      const tab = input.closest('.tab-panel')?.id.slice(4);
+      if (step) form.querySelector('[data-calculator-step="' + step + '"]').click();
+      if (tab) form.querySelector('[data-tab="' + tab + '"]').click();
+      input.focus({preventScroll:true});
+      input.scrollIntoView({block:'center'});
+    };
+    app.runComputeAndUI = refresh;
+    for (const event of ['input','change']) form.addEventListener(event, () => {
+      if (!busy && !form.inert) { show(''); refresh(); }
+    });
+    app.addEventListener('pageshow',refresh);
+    refresh();
+
     submit.addEventListener('click', async event => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (busy || submit.disabled) return;
+      if (busy || !refresh()) return;
       busy = true;
       submit.disabled = true;
       let claimed = false, saved = false;
@@ -220,11 +286,6 @@
         const { sheetRow: row } = app.buildPayloadStrict();
         if (!Array.isArray(row) || row.length !== 9 || !Number.isInteger(row[6]) || row[6] < 0 || row[6] > 71)
           return show('Check the APACHE II score before submitting.');
-        if (row[2] < 18 || row[2] > 120 || app.valNum('gcs') < 3 || app.valNum('gcs') > 15
-            || Array.from(form.querySelectorAll('input[type=number]')).some(el => el.value && !el.validity.valid))
-          return show('Check adult age, GCS and numeric values.');
-        if ([row[0], row[1], row[4]].some(s => /^[=+@-]/.test(String(s).trim())))
-          return show('Remove spreadsheet formula prefixes from UHID, name or diagnosis.');
         if (navigator.onLine === false)
           return show('Offline. Keep this form open and submit once connected.');
         if (!defaultConnection()) throw new Error();
@@ -264,9 +325,8 @@
       } finally {
         busy = false;
         form.inert = claimed;
-        submit.disabled = claimed;
         next.hidden = !claimed;
-        if (!claimed) app.scheduleCompute();
+        refresh();
       }
     }, true);
     next.onclick = () => location.reload();
