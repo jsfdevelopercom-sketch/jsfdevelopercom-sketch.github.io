@@ -112,6 +112,10 @@ with sync_playwright() as p:
         for mode in ['duplicate','malformed','denied']:
             frame=load()
             enter(identifier+mode)
+            if mode == 'duplicate':
+                frame.wait_for_function("document.querySelector('#dupIndicator').dataset.state==='duplicate'")
+                page.wait_for_timeout(2300)  # Outlast the original dismiss timer.
+                assert frame.eval_on_selector('#dupIndicator', "e=>e.style.display!=='none' && e.textContent.includes('Possible duplicate')")
             submit('No entry sent')
             assert len(writes)==1
         print('PASS reload, duplicate, incomplete check, access denial')

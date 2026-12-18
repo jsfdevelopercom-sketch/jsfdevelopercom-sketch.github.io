@@ -155,6 +155,19 @@
 
     // Blur and Submit share the same in-flight check. A stale lookup can
     // never approve a different UHID, name or month. Cache no patient rows.
+    // The legacy indicator hides after two seconds, even if the operator
+    // has moved on to History. Keep the actual result next to the UHID until
+    // the identity changes. A match and a network error are distinct states.
+    const indicator = doc.getElementById('dupIndicator');
+    indicator.setAttribute('role', 'status');
+    indicator.setAttribute('aria-live', 'polite');
+    function reportCheck(state, message) {
+      indicator.dataset.state = state;
+      indicator.textContent = message;
+      indicator.style.display = message ? 'block' : 'none';
+      indicator.style.whiteSpace = 'normal';
+      indicator.style.color = ({duplicate:'#835009', error:'#9b2323'})[state] || '#176352';
+    }
     let check;
     function checkAdmission() {
       const id = identity();
@@ -162,12 +175,12 @@
       if (check?.key === key && check.expires > Date.now()) return check.promise;
       const active = {key, expires:Infinity};
       check = active;
-      app.setDupStatus('checking', 'Checking admission…');
+      reportCheck('checking', 'Checking admission…');
       active.promise = lookup(id).then(result => {
         if (active !== check || JSON.stringify(identity()) !== key) return null;
         active.expires = Date.now() + 30000;
-        if (result.duplicate) app.setDupStatus('error','Possible duplicate. Check this admission.');
-        else app.setDupStatus('none','No duplicates');
+        if (result.duplicate) reportCheck('duplicate','Possible duplicate. Check this admission.');
+        else reportCheck('none','No duplicates');
         return result;
       }).catch(error => {
         if (active !== check) return null;
@@ -176,7 +189,7 @@
           ? 'Google Sheets rejected the check. Verify the hospital connection.'
           : error.message === 'format' ? 'Google Sheets returned an unrecognized reply.'
           : 'Could not reach Google Sheets. Check connectivity and retry.';
-        app.setDupStatus('error', reason);
+        reportCheck('error', reason);
         return {error:reason};
       });
       return active.promise;
@@ -188,7 +201,7 @@
       input.removeEventListener('focus',app.onFocusCancel,true);
       input.addEventListener('input', () => {
         check = null;
-        app.setDupStatus('', '');
+        reportCheck('', '');
         if (!busy) show('');
       });
       input.addEventListener('blur', () => {
