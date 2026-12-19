@@ -1,3 +1,15 @@
+# APACHE II browser setup and monthly PDF
+
+The Records icon on https://www.silicon-doctor.com/tools/apache2 opens the current month on enabled browsers. Use the private HTML setup file once or select it from Records. Never commit or publicly share that file. Its link uses a fragment which the host removes before loading subresources. The browser keeps a non-extractable CryptoKey in IndexedDB. Forget browser removes it. Leaving Records or five minutes of inactivity clears loaded rows. The separate Workspace editor still requires its own approval.
+
+This browser setup controls the user interface only. The legacy submission page still contains the original shared credential. Individual authorization and revocation require changes to the hospital receiver. To rotate setup files, run scripts/issue_apache_browser.py with an unused private HTML output path outside the repository, publish only the updated access-envelope.js and bump its version in tools/apache2.html. Rotation of the browser file alone cannot revoke access to the underlying Google endpoint.
+
+Full month PDF exports the verified loaded month locally, independent of search and day filters. The locally served jsPDF 4.2.1 and AutoTable 5.0.9 UMD files come from their npm packages with MIT licenses. The two report fonts are static instances of the existing Manrope variable font covered by Manrope-LICENSE.txt. The generated PDF contains patient details and must stay private. The receiver still does not identify the underlying workbook.
+
+tests/apache-layout.py uses synthetic data, an independent test setup and blocked service workers. It verifies browser enablement, persistence and removal, pagination and all 205 synthetic records in the downloaded PDF with filters applied. The test requires Python cryptography, Playwright, Chromium and pdftotext.
+
+---
+
 # APACHE II age and background delivery
 
 The operator reports the active receiver sends rows to a copy. The client only selects a pinned Apps Script deployment and IST month. The receiver does not return workbook identity in its check response. Seven retired URLs returned 403 or 404 on synthetic checks. No verified replacement or writable project was available. Keep the destination warning until the hospital verifies the main workbook for checks, LIST and append. Reconcile existing rows and local admission receipts before attempting any resend. No live rows were written, moved or deleted during these checks.

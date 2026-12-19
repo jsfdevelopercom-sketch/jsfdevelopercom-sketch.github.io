@@ -15,6 +15,7 @@ const icons = {
   check:'<path d="m4 12 5 5L20 6"/>',
   back:'<path d="M20 12H4m7 7-7-7 7-7"/>',
   trash:'<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 0 .3 9M14 10l-.3 5"/>',
+  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
   refresh:'<path d="M21 5v6h-6M3 19v-6h6M4 9a8.5 8.5 0 0 1 16-1l1 3M3 13l1 3a8.5 8.5 0 0 0 16-1"/>'
 };
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24">'+icons[name]+'</svg>';
@@ -25,7 +26,7 @@ async function mountWorkspace(app) {
   const doc=app.document, by=id=>doc.getElementById(id), form=by('panelForm');
   const css=doc.createElement('link');
   css.rel='stylesheet';
-  css.href='/tools/apache-2/studio.css?v=9';
+  css.href='/tools/apache-2/studio.css?v=10';
   const loaded=new Promise((yes,no)=>{css.onload=yes;css.onerror=no;});
   doc.head.append(css);
   await loaded;

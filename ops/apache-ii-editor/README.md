@@ -13,7 +13,7 @@ The existing APACHE II web app owns scoring, submission and LIST. Its historic R
 ```
 
 4. Deploy as a web app running as the user accessing it. Restrict it to the hospital domain. Give approved operators the resulting /exec address. Confirm the deployment owner and test on an isolated synthetic workbook before enabling any live month.
-5. In APACHE II open Records, enter the hospital connection key and choose a month. Select the row and choose Delete selected. Paste the approved editor address in the warning. Verify the signed-in Google account, UHID and date on the second screen, then explicitly confirm. Closing either screen before final confirmation cancels the operation.
+5. In APACHE II open Records on an enabled staff browser and choose a month. Select the row and choose Delete selected. Paste the approved editor address in the warning. Verify the signed-in Google account, UHID and date on the second screen, then explicitly confirm. Closing either screen before final confirmation cancels the operation.
 
 The editor checks the nine displayed values exactly against LIST, including dates and percentages. A difference in display formats stops deletion. Align the test workbook with the LIST display formats before enabling the feature. It checks the full row and headers again before removal. The short-lived confirmation cannot be reused. The script lock serializes deletions made in this project. Direct edits and sorting by other tools do not take this lock. Avoid concurrent changes during verification.
 

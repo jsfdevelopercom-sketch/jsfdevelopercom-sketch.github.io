@@ -1,6 +1,5 @@
-/* Records stay in memory only while the records page is unlocked. Use the
- * hospital LIST endpoint with an operator-supplied credential. No implicit
- * month dump from a public link. Removal is a separate Workspace operation. */
+/* Open the full month on a provisioned browser. Discard rows when leaving
+ * Records or after inactivity. The Workspace editor checks deletion separately. */
 function initRecords(app, list, sending) {
   const el=id=>document.getElementById(id);
   const panel=el('records');
@@ -9,15 +8,14 @@ function initRecords(app, list, sending) {
     <div class="recordHeading">
       <div><button class="return">${icon('back')} Assessment</button>
         <h1>Sheet records</h1><p class="muted">APACHE II · Google Sheets</p></div>
-      <button class="soft" id="lock" hidden>Lock records</button>
+      <button class="soft" id="lock" hidden>Forget browser</button>
     </div>
-    <form class="tile" id="unlock">
-      <div class="section-head"><i>${icon('sheet')}</i><h2>Hospital access</h2></div>
-      <p class="muted">Enter your hospital’s APACHE II connection key to view the monthly sheet. It stays in memory until you leave or lock this page.</p>
-      <label for="access">Connection key</label>
-      <input type="password" id="access" autocomplete="off" required>
-      <button class="primary">Open records ${icon('arrow')}</button>
-    </form>
+    <section class="tile" id="setup" hidden>
+      <div class="section-head"><i>${icon('sheet')}</i><h2>Enable this browser</h2></div>
+      <p class="muted">Select your private staff setup file once on this device. Keep the file and this browser private.</p>
+      <input id="setupFile" type="file" accept=".html,text/html" hidden>
+      <button id="choose" class="primary">Choose setup file ${icon('arrow')}</button>
+    </section>
     <div id="listing" hidden>
       <section class="tile filters" aria-label="Record filters">
         <div><label for="month">Sheet month</label><input id="month" type="month" value="${monthNow}" required></div>
@@ -28,7 +26,10 @@ function initRecords(app, list, sending) {
       </section>
       <section class="tile ledger">
         <div class="ledgerTitle"><div><h2 id="period"></h2><p class="muted" id="quantity" aria-live="polite"></p></div>
-          <button class="danger" disabled id="remove">${icon('trash')} Delete selected</button>
+          <div class="recordActions">
+            <button id="downloadMonth" class="primary" disabled>${icon('download')} Full month PDF</button>
+            <button class="danger" disabled id="remove">${icon('trash')} Delete selected</button>
+          </div>
         </div>
         <div id="tableWrap" tabindex="0" role="region" aria-label="Monthly records, scroll for all columns">
         <table><thead><tr><th scope="col">Select</th><th scope="col">Patient / UHID</th><th scope="col">Admitted</th>
@@ -48,6 +49,8 @@ function initRecords(app, list, sending) {
       <div class="dialogButtons"><button class="soft" id="cancel">Cancel</button>
       <button id="confirm" class="danger" disabled>Verify &amp; continue ${icon('arrow')}</button></div>
     </dialog>`;
+  const download=el('downloadMonth');
+  let loadedPeriod='';
   let key='', all=[], selected, epoch=0, idle, returning=false;
   const month=el('month'), day=el('day'), search=el('search'), warning=el('warning');
   const status=msg=>{el('recordStatus').textContent=msg;};
@@ -64,16 +67,18 @@ function initRecords(app, list, sending) {
     clearTimeout(idle);
     epoch++; key=''; all=[]; returning=false; forgetSelection();
     el('rows').replaceChildren();
-    el('access').value=search.value=day.value=el('editor').value='';
+    search.value=day.value=el('editor').value='';
     el('listing').hidden=el('lock').hidden=true;
-    el('unlock').hidden=false;
-    el('unlock').querySelector('button').disabled=false;
+    el('setup').hidden=true;
+    download.disabled=true;
+    loadedPeriod='';
+    el('period').textContent=el('quantity').textContent='';
     el('reload').disabled=false;
     status('');
   }
   function resetIdle() {
     clearTimeout(idle);
-    if(key) idle=setTimeout(lock,300000);
+    if(key) idle=setTimeout(()=>{lock();location.hash='assessment';},300000);
   }
   for(const event of ['pointerdown','keydown','scroll'])panel.addEventListener(event,resetIdle,true);
   window.addEventListener('pagehide',lock);
@@ -86,12 +91,49 @@ function initRecords(app, list, sending) {
     }
     document.body.classList.toggle('records-open',open);
     panel.hidden=!open;
-    if(open)el('access').focus({preventScroll:true});
+    if(open)openRecords();
   }
   panel.querySelector('.return').onclick=()=>{location.hash='assessment';};
   window.addEventListener('hashchange',route);
-  el('lock').onclick=lock;
-  el('access').addEventListener('input',()=>status(''));
+  async function openRecords(grant=setupGrant) {
+    setupGrant=undefined;
+    lock();
+    const ticket=epoch;
+    status('Opening records…');
+    try {
+      const secret=await staffAccess.unlock(grant);
+      if(ticket!==epoch || panel.hidden)return;
+      if(!secret){el('setup').hidden=false;status('');return;}
+      key=secret;
+      el('listing').hidden=el('lock').hidden=false;
+      await load();
+    }catch{
+      if(ticket!==epoch)return;
+      el('setup').hidden=false;
+      status('Could not enable records. Check the staff setup file and browser storage.');
+    }
+  }
+  el('choose').onclick=()=>el('setupFile').click();
+  el('setupFile').onchange=async event=>{
+    const file=event.target.files[0], ticket=epoch;
+    event.target.value='';
+    if(!file)return;
+    try {
+      if(file.size>16384)throw Error('size');
+      const grant=/https:\/\/www\.silicon-doctor\.com\/tools\/apache2#setup=([a-zA-Z0-9_-]{43})"/.exec(await file.text())?.[1];
+      if(!grant)throw Error('file');
+      if(ticket===epoch)openRecords(grant);
+    }catch{if(ticket===epoch)status('Choose the private APACHE II staff setup file.');}
+  };
+  el('lock').onclick=async()=>{
+    lock();
+    try {
+      await staffAccess.forget();
+      el('setup').hidden=false;
+      status('Staff access removed from this browser.');
+    }catch{status('Could not remove access. Clear this site’s browser data.');}
+  };
+  window.addEventListener('pageshow',event=>{if(event.persisted)route();});
   function render() {
     forgetSelection();
     const term=search.value.trim().toLocaleLowerCase();
@@ -130,6 +172,7 @@ function initRecords(app, list, sending) {
   }
   async function load() {
     const ticket=++epoch, period=month.value;
+    download.disabled=true;loadedPeriod='';
     forgetSelection();all=[];el('rows').replaceChildren();el('quantity').textContent='';
     el('period').textContent='';
     el('reload').disabled=false;
@@ -139,7 +182,7 @@ function initRecords(app, list, sending) {
     resetIdle();
     el('period').textContent=new Intl.DateTimeFormat('en',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'));
     status('Reading the monthly sheet…');
-    el('reload').disabled=el('unlock').querySelector('button').disabled=true;
+    el('reload').disabled=true;
     try{
       const records=[], seen=new Set();
       let total;
@@ -156,17 +199,34 @@ function initRecords(app, list, sending) {
         }
       }while(records.length<total);
       all=records.reverse();
-      el('unlock').hidden=true;el('listing').hidden=el('lock').hidden=false;
+      loadedPeriod=period;
+      download.disabled=!all.length;
       render();status('');
     }catch{
       if(ticket!==epoch)return;
-      if(!el('unlock').hidden)lock();
-      status('Could not verify the complete month. Check your key, sheet month and connection, then try again.');
+      status('Could not verify the complete month. Check your connection and refresh.');
     }finally{
-      if(ticket===epoch)el('reload').disabled=el('unlock').querySelector('button').disabled=false;
+      if(ticket===epoch)el('reload').disabled=false;
     }
   }
-  el('unlock').onsubmit=e=>{e.preventDefault();key=el('access').value.trim();el('access').value='';load();};
+  download.onclick=async()=>{
+    if(!all.length||month.value!==loadedPeriod||!key||download.disabled)return;
+    const ticket=epoch, period=loadedPeriod;
+    download.disabled=true;
+    status('Preparing the entire month, including filtered rows…');
+    try {
+      await loadPdfTools();
+      if(ticket!==epoch||month.value!==period||!key)return;
+      const report=monthlyReport(period,all);
+      report.save('APACHE-II-'+period+'.pdf');
+      status('Full month PDF prepared · '+all.length+' records. Store it securely.');
+    }catch{
+      if(ticket===epoch)status('PDF unavailable. Check the connection and retry.');
+    }finally{
+      if(ticket===epoch)download.disabled=false;
+    }
+  };
+  month.oninput=()=>{if(loadedPeriod!==month.value)download.disabled=true;};
   month.onchange=()=>{day.value='';search.value='';load();};
   day.onchange=search.oninput=render;
   el('reset').onclick=()=>{day.value='';search.value='';render();};

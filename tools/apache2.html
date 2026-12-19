@@ -6,7 +6,12 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <link rel="canonical" href="https://www.silicon-doctor.com/tools/apache2">
-<script>history.replaceState(history.state, '', '/tools/apache2' + location.hash);</script>
+<script>
+  // Strip private browser setup material before loading any other resources.
+  let setupGrant = /^#setup=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
+  history.replaceState(history.state, '', '/tools/apache2' +
+    (location.hash.startsWith('#setup=') ? '#records' : location.hash));
+</script>
 <title>APACHE II · SiliconDoctor</title>
 <script>
   // Choose a layout before the calculator first paints. Screen dimensions
@@ -25,7 +30,7 @@
   screen.orientation?.addEventListener('change',sizeWorkspace);
 </script>
 <link rel="preload" href="/tools/apache-2/manrope.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/tools/apache-2/studio.css?v=9">
+<link rel="stylesheet" href="/tools/apache-2/studio.css?v=10">
 </head>
 <body class="shell">
 <header class="top"><div class="bound bar">
@@ -54,8 +59,11 @@
 <p>The two mortality estimates use broad score bands. They do not predict an individual outcome. Recorded mortality is a separate, observed outcome.</p>
 <p class="muted">Knaus et al. Critical Care Medicine, 1985. <a href="https://pubmed.ncbi.nlm.nih.gov/3928249/" target="_blank" rel="noreferrer">View reference ↗</a></p>
 </dialog>
-<script src="/tools/apache-2/workspace.js?v=9"></script>
-<script src="/tools/apache-2/records.js?v=8"></script>
+<script src="/tools/apache-2/workspace.js?v=10"></script>
+<script src="/tools/apache-2/access-envelope.js?v=1"></script>
+<script src="/tools/apache-2/access.js?v=1"></script>
+<script src="/tools/apache-2/month-pdf.js?v=1"></script>
+<script src="/tools/apache-2/records.js?v=10"></script>
 <script src="/tools/apache-2/delivery.js?v=9"></script>
 <script src="/tools/apache-2/entry.js?v=9"></script>
 </body></html>

@@ -281,15 +281,19 @@ input,select,.chip{scroll-margin-block:60px 105px}
 .recordHeading,.filters,.ledgerTitle,.dialogButtons{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .recordHeading{margin:24px 0}
 .return{margin-bottom:15px;color:var(--teal);font-size:14px}
-#unlock{margin:6vh auto;width:min(100%,420px);padding:26px}
-#unlock label,#warning label{margin-top:22px}
-#unlock .primary{margin-top:16px;width:100%}
+#setup{margin:6vh auto;width:min(100%,420px);padding:26px}
+#warning label{margin-top:22px}
+#setup .primary{margin-top:16px;width:100%}
 #records .filters{display:grid;grid-template-columns:1fr 1fr 2fr auto auto;align-items:end}
 .filters>*{min-width:0}
 #records input{height:43px}
 .filters button{min-height:43px;font-size:14px}
 .ledger{margin-top:18px;padding:0;overflow:hidden}
 .ledgerTitle{padding:18px}
+.recordActions{display:flex;align-items:center;gap:10px}
+.recordActions .primary{font-size:14px;min-height:42px;padding:0 15px}
+.recordActions .primary:disabled{opacity:.55}
+#records button:disabled{cursor:default}
 .ledgerTitle p,.recordHeading p{margin-top:5px}
 #tableWrap{overflow:auto;max-height:60dvh;scrollbar-width:thin}
 table{width:100%;text-align:left;border-collapse:separate;border-spacing:0;font-size:14px}
@@ -316,6 +320,9 @@ tbody tr:is(:hover,:has(:checked)) td{background:#eaf8f5}
  .recordHeading .soft{font-size:13px;padding-inline:8px}
  .ledgerTitle{padding:14px;flex-wrap:wrap}
  .ledgerTitle h2{font-size:16px}
+ .recordActions{width:100%;gap:7px;display:grid;grid-template-columns:1fr 1fr}
+ .recordActions button,.recordActions .primary{font-size:12px;padding:6px 4px;gap:5px;line-height:1.25}
+ .recordActions svg{width:15px;height:15px;flex:none}
  .ledgerTitle p{font-size:12px}
  .danger{padding:8px;font-size:12px}
  #records .filters{padding:12px;gap:12px 8px}
@@ -323,7 +330,7 @@ tbody tr:is(:hover,:has(:checked)) td{background:#eaf8f5}
  td,th{padding:11px 9px;font-size:12px}
  td:nth-child(2){min-width:110px;max-width:127px}
  #records{padding-bottom:12px}
- #unlock{margin-top:12px}
+ #setup{margin-top:12px}
  #records .soft{padding-inline:10px}
  #tableWrap{max-height:52dvh}
 }
