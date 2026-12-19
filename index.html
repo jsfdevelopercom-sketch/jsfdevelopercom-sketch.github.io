@@ -1205,7 +1205,7 @@ function runComputeAndUI(){
     return;
   }
 
-  if(submit) submit.disabled = false;
+  if(submit) submit.disabled = admissionSending;
   if(note) note.setAttribute('data-visible','false');
 
   const res = computeCached();
@@ -1433,61 +1433,28 @@ function isOkish(data){
 /* =============================================================================
    ✅ SUBMIT (changed UX: only “Sent To Server…” then success/error)
    ============================================================================= */
-async function postOnline(sheetRow){
-  const { url, secret } = currentConn();
-  const execUrl = sanitizeExecUrl(url);
-
-  const payload = {
-    authToken: secret,
-    auth: secret,
-    month: istMonthYYYYMM(),
-    sheetRow: sheetRow
-  };
-
-  /* IMPORTANT:
-     - We intentionally do NOT pass soft1Msg / soft2Msg here,
-       because you asked: no intermediate alerts.
-     - Hard timeout remains long to tolerate Apps Script slowness.
-  */
-  const data = await bridgePost(execUrl, payload, {
-    hardTimeoutMs: 75000,
-    soft1Msg: null,
-    soft2Msg: null
-  });
-
-  if($('lastResp')) $('lastResp').textContent = JSON.stringify(data, null, 2);
-
-  if(!isOkish(data)){
-    const detail = data && (data.error || data.message || JSON.stringify(data).slice(0,200));
-    throw new Error('Sheets webhook did not confirm success' + (detail?': '+detail:''));
-  }
-  return data;
-}
-
-$('btnSubmit')?.addEventListener('click', async (ev)=>{
+let admissionSending = false;
+$('btnSubmit')?.addEventListener('click', async ev=>{
   ev.preventDefault();
-  const button=$('btnSubmit');
-  button.disabled=true;
-
+  if(admissionSending) return;
+  admissionSending=true;
+  $('btnSubmit').disabled=true;
   try{
-    // Save overrides (does NOT break defaults when empty)
     saveDevOverrides();
-
-    const { sheetRow } = buildPayloadStrict();
-
-    // ✅ Only message on click (per requirement)
-    toast('Sent to Server …');
-
-    // Wait for server confirmation (no intermediate messages)
-    await postOnline(sheetRow);
-
-    // ✅ Server-confirmed success
-    toast('Successfully submitted to Google Sheets ✅');
-    scheduleCompute();
-  }catch(e){
-    if($('lastResp')) $('lastResp').textContent = (e && e.message) ? e.message : String(e);
-    toast('Submission failed: '+(e && e.message ? e.message : String(e)), false);
+    const { sheetRow:row } = buildPayloadStrict();
+    const { url, secret } = currentConn();
+    const job={url:sanitizeExecUrl(url),secret,month:istMonthYYYYMM(),row};
+    toast('Checking the last two records and this admission…');
+    const result=await submitAdmission(job,()=>toast('Sending to Google Sheets…'),window);
+    if(result.status==='saved') toast(result.message);
+    else if(result.status==='stopped') toast(result.message,false);
+    else if(result.status==='existing' && result.previous.state==='saved')
+      toast('Already submitted for this admission. No second row sent.');
+    else toast('Submission unconfirmed. Check Records before submitting again.',false);
+  }catch{
+    toast('Could not confirm submission. Check Records.',false);
   }finally{
+    admissionSending=false;
     scheduleCompute();
   }
 });
@@ -2454,6 +2421,8 @@ init();
   setTimeout(scheduleAiDocFit, 120);
 })();
 </script>
+<script src="/tools/apache-2/delivery.js?v=12" defer></script>
+<script src="/tools/apache-2/delivery-client.js?v=12" defer></script>
 <script src="/client-release.js?ui=tool-addresses-20261118"></script>
 <script src="/host-workspace.js?v=toolnames" defer></script>
 </body></html>

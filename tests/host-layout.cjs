@@ -20,7 +20,7 @@ const assert=(ok,m)=>{if(!ok)throw Error(m)};
   if(q.url.startsWith('/client-release.js')){r.setHeader('Content-Type','text/javascript');r.end(releaseScript);return}
   if(q.url.startsWith('/ui-release.json')){r.setHeader('Content-Type','application/json');r.end(JSON.stringify({release:currentRelease}));return}
   const asset=q.url.split('?')[0];
-  if(['/host-workspace.css','/host-workspace.js','/tool-addresses.js'].includes(asset)){r.setHeader('Content-Type',asset.endsWith('.css')?'text/css':'text/javascript');r.end(await fs.readFile('.'+asset));return}
+  if(['/host-workspace.css','/host-workspace.js','/tool-addresses.js','/tools/apache-2/delivery.js','/tools/apache-2/delivery-client.js'].includes(asset)){r.setHeader('Content-Type',asset.endsWith('.css')?'text/css':'text/javascript');r.end(await fs.readFile('.'+asset));return}
   r.setHeader('Content-Type','text/html');r.end(publishNewHtml?source.replace(/(<meta[^>]*name="silicondoctor-ui-release"[^>]*content=")[^"]*(")|(<meta[^>]*content=")[^"]*("[^>]*name="silicondoctor-ui-release")/g,(m,a,b,c,d)=>(a||c)+currentRelease+(b||d)):source)
  });
  const base=await listen(server);

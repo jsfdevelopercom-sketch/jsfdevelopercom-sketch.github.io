@@ -12,7 +12,7 @@ URL = 'https://' + HOST + '/tools/apache2'
 lookup = '--lookup' in sys.argv
 mode = 'normal'
 writes, reads, errors = [], [], []
-row_reads = []
+row_reads, latest_reads = [], []
 recovery = {'verified','late','inline','wrong_month','wrong_number','partial',
             'noaccess','wrong_field','manual','unreadable','old_duplicate','same_after_reload'}
 def saved_record():
@@ -63,6 +63,18 @@ def handle(route):
     if u.hostname == 'script.google.com':
         q = parse_qs(u.query)
         if q.get('tag') == ['LIST']:
+            if q.get('limit')==['2']:
+                offset=int(q['offset'][0])
+                latest_reads.append(offset)
+                total=10
+                patients=[dict(rowNumber=i+2,uhid='OTHER-'+str(i),admissionDate='1/1/2020')
+                          for i in range(offset,min(offset+2,total))]
+                if mode=='old_duplicate' and offset==8:
+                    patients[1]['uhid']=reads[-1]
+                if mode in ('same_after_reload','verified') and offset==8 and writes and writes[-1][1][0]==reads[-1]:
+                    patients[1]=saved_record()
+                reply=dict(ok=True,month=q['month'][0],offset=offset,total=total,returned=len(patients),patients=patients)
+                return route.fulfill(json=reply,headers={'Access-Control-Allow-Origin':'*'})
             if (lookup or mode not in recovery or not writes or q.get('limit')!=['1'] or
                     q.get('offset')!=['9'] or q.get('month')!=[writes[-1][0]]):
                 errors.append('unexpected list read')
@@ -89,7 +101,7 @@ def handle(route):
         if mode=='old_duplicate':
             reply.update(duplicate=True,rows=[11],matches=1)
         if mode in recovery and writes and writes[-1][1][0]==reads[-1]:
-            if mode!='late' or reads.count(reads[-1])>=3:
+            if mode!='late' or reads.count(reads[-1])>=4:
                 reply.update(duplicate=True,rows=[11],matches=1)
                 if mode=='inline': reply['rows']=[saved_record()]
                 if mode in ('partial','manual','same_after_reload'):
@@ -194,9 +206,10 @@ with sync_playwright() as p:
     enter(identifier)
     assert not frame.locator('#incompleteNote').is_visible()
     submit('confirmed the APACHE II')
-    assert len(writes)==1 and len(reads)==1 and writes[0][1][0]==identifier
+    assert len(writes)==1 and len(reads)==2 and writes[0][1][0]==identifier
+    assert latest_reads==[0,8]
     assert len(writes[0][1]) == 9 and writes[0][1][6] == 2 and writes[0][1][8]=='N'
-    print('PASS blur + double submit, one lookup, one simulated 9-column write, receipt', round(time.monotonic()-started,2),'s')
+    print('PASS blur + double submit, preview + fresh check + two latest records, one simulated 9-column write, receipt', round(time.monotonic()-started,2),'s')
     if not lookup:
         frame=load()
         enter(identifier)

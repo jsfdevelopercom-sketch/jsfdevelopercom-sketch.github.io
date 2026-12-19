@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 root = Path(__file__).resolve().parents[1]
 out = root / 'target/apache-layout'
 out.mkdir(parents=True, exist_ok=True)
-writes = []
+writes, queries = [], []
 checking, sending, release = Event(), Event(), Event()
 
 
@@ -39,11 +39,20 @@ class Local(BaseHTTPRequestHandler):
         if u.path == '/sheet':
             q = parse_qs(u.query)
             assert q['auth'] == ['dummy']
+            month=q['month'][0]
+            if q.get('tag')==['LIST']:
+                offset=int(q['offset'][0])
+                assert q['limit']==['2']
+                queries.append(offset)
+                items=[dict(uhid='TEST-DUP' if i==5 else 'OTHER-'+str(i),
+                            admissionDate='1/1/2020',rowNumber=i+2) for i in range(offset,offset+2)]
+                return self.respond(json.dumps(dict(ok=True,total=6,returned=2,offset=offset,
+                    month=month,patients=items)).encode())
             uid = q['uhid'][0]
             if uid == 'TEST-CHECK':
                 checking.set()
                 assert release.wait(12)
-            return self.respond(json.dumps(dict(ok=True, duplicate=uid=='TEST-DUP')).encode())
+            return self.respond(json.dumps(dict(ok=True, month=month, duplicate=uid=='TEST-DUP',rows=[7] if uid=='TEST-DUP' else [])).encode())
         if u.path == '/away':
             return self.respond(b'<p>Other page</p>', 'text/html')
         file = (root / u.path.lstrip('/')).resolve()
@@ -70,7 +79,7 @@ class Local(BaseHTTPRequestHandler):
         assert len(data['sheetRow']) == 9
         writes.append(data['sheetRow'])
         sending.set()
-        if data['sheetRow'][0] in ['TEST-POST', 'TEST-FALLBACK']:
+        if data['sheetRow'][0] in ['TEST-POST', 'TEST-FALLBACK','TEST-RACE']:
             assert release.wait(12)
         self.respond(b'{"ok":true}')
 
@@ -157,16 +166,31 @@ with ThreadingHTTPServer(('127.0.0.1',0),Local) as http, ThreadingHTTPServer(('1
     send(frame)
     page.wait_for_function("document.querySelector('#status').textContent.includes('No entry sent')")
     receipt(observer,2)
+    count=len(queries)
     page.on('dialog',lambda d:d.accept())
     send(frame)
     page.wait_for_function("document.querySelector('#status').dataset.saved==='true'")
     receipt(observer,3)
+    assert queries[count:]==[0,4,0,4]
     print('PASS duplicate needs explicit confirmation, then saves once')
     page,frame = open_form('TEST-INSTANT',120)
     frame.evaluate("()=>{document.querySelector('#btnSubmit').click(); top.location.href='/away'}")
     page.wait_for_url(site+'/away')
     receipt(observer,4)
     print('PASS immediate same-turn navigation after click')
+    sending.clear()
+    release.clear()
+    tabA,first=open_form('TEST-RACE',40)
+    tabB,second=open_form('TEST-RACE',40)
+    send(first)
+    send(second)
+    assert sending.wait(6)
+    release.set()
+    receipt(observer,5)
+    for tab in [tabA,tabB]:
+        tab.wait_for_function("!document.querySelector('#next').hidden")
+    assert len([row for row in writes if row[0]=='TEST-RACE'])==1
+    print('PASS simultaneous tabs, double clicks and one shared receipt')
     context.close()
     context = browser.new_context(service_workers='block')
     sending.clear()
@@ -176,7 +200,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),Local) as http, ThreadingHTTPServer(('1
     assert sending.wait(5)
     page.goto(site+'/away')
     release.set()
-    assert len(writes)==5
+    assert len(writes)==6
     assert not errors,errors
     print('PASS restricted browser sent one POST, navigation while awaiting response')
     browser.close()

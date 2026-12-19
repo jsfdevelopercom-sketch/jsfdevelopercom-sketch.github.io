@@ -18,31 +18,6 @@
   recheck.hidden = true;
   notice.after(recheck);
 
-  let registration;
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/tools/apache-2/delivery.js?v=9', {updateViaCache:'none'})
-      .then(reg => { registration = reg; })
-      .catch(() => {}); // Restricted browsers use a single keepalive request.
-  }
-  function sending() {
-    show('Sending to Google Sheets…');
-  }
-  function dispatch(worker, job) {
-    return new Promise((resolve, reject) => {
-      const {port1,port2} = new MessageChannel();
-      // A lost worker response is ambiguous. Never fall through to another POST.
-      function finish(result) {
-        clearTimeout(timer);
-        port1.close();
-        resolve(result);
-      }
-      const timer = setTimeout(() => finish({status:'unknown'}), 115000);
-      port1.onmessage = e => e.data.status === 'sending' ? sending() : finish(e.data);
-      try { worker.postMessage(job, [port2]); }
-      catch (error) { clearTimeout(timer); port1.close(); reject(error); }
-    });
-  }
-
   async function install() {
     const app = frame.contentWindow;
     const doc = frame.contentDocument;
@@ -195,8 +170,7 @@
       recheck.onclick = () => reconcile(attempt, reason, false);
     }
 
-    // Submit can reuse a completed check. A stale lookup can
-    // never approve a different UHID, name or month. Cache no patient rows.
+    // Only the preview is cached. Submit always checks Sheets again.
     // The legacy indicator hides after two seconds, even if the operator
     // has moved on to History. Keep the actual result next to the UHID until
     // the identity changes. A match and a network error are distinct states.
@@ -228,8 +202,7 @@
         if (result.duplicate) reportCheck('duplicate','Possible duplicate. Check this admission.');
         else reportCheck('none','No duplicate UHID this month');
         // Retain only reference numbers from the pre-submit lookup.
-        active.result = {...result, rows:result.rows.map(rowNumber).filter(Boolean)};
-        return active.result;
+        return result.duplicate;
       }).catch(error => {
         if (active !== check) return null;
         check = null;
@@ -347,38 +320,13 @@
           return show('Offline. Keep this form open and submit once connected.');
         if (!defaultConnection()) throw new Error();
         form.inert = true;
-        show('Checking for an existing admission…');
+        clearTimeout(debounce);
+        show('Checking the last two records and this admission…');
         // Snapshot and hand off in the click handler, before yielding to navigation.
         const job = {url:hospitalUrl, secret:app.currentConn().secret, month:id.month, row};
-        if (check?.key === lookupKey(id) && check.expires > Date.now()) job.before = check.result;
-        let outcome;
         for (;;) {
-          const background = registration?.active;
-          if (background?.state === 'activated') {
-            outcome = await dispatch(background, job);
-          } else {
-            show('Keep this page open until sending starts. Checking the admission…');
-            job.before ||= await checkAdmission();
-            if (!job.before || job.before.error) return show('Admission check failed. No entry sent.');
-            if (!defaultConnection() || JSON.stringify(app.buildPayloadStrict().sheetRow) !== JSON.stringify(row))
-              return show('Admission changed. No entry sent.');
-            outcome = await deliver(job, sending);
-          }
+          const outcome = await submitAdmission(job, () => show('Sending to Google Sheets…'), app);
           const {status, key, at, before, previous, message} = outcome;
-          if (status === 'check') {
-            // Only a failed read may fall back to the legacy iframe lookup.
-            if (job.before) return show('Admission check failed. No entry sent.');
-            job.before = await checkAdmission();
-            if (!job.before || job.before.error) return show('Admission check failed. No entry sent.');
-            continue;
-          }
-          if (status === 'review') {
-            if (!confirm('Possible duplicate. Have you verified this is a separate admission?'))
-              return show('No entry sent. Check the admission before continuing.');
-            job.before = before;
-            job.approved = true;
-            continue;
-          }
           if (status === 'stopped') {
             claimed = false;
             check = null;
@@ -389,7 +337,6 @@
             if (previous.state === 'saved') return show('Already submitted for this admission. No second row sent.');
             if (!job.retryAt && Date.now() - previous.at >= 120000 && !before.duplicate && confirm(uncertain +
                 ' Only retry if you have independently verified the previous submission is absent. Retry now?')) {
-              job.before = before;
               job.retryAt = previous.at;
               continue;
             }

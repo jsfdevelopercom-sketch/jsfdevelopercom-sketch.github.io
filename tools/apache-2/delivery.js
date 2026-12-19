@@ -101,37 +101,102 @@ function currentMonth() {
     date.toLocaleString('en-CA', {timeZone, month:'2-digit'});
 }
 
-// This function owns the entire check → claim → append → receipt sequence.
-// Once the claim is taken, a network failure can only lead to a read-back.
-async function deliver(job, sending) {
+// Look up the month on each submission. The preview under the UHID field is
+// informational only. LIST offsets count data rows, starting at sheet row 2.
+async function checkLatest(job, read) {
+  const {month, row} = job;
+  const normalize = value => String(value ?? '').trim().toUpperCase();
+  const id = normalize(row[0]);
+  const dateOf = item => normalize(item.admissionDate ?? item.admitDate).replace(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, (_,d,m,y) => y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));
+  async function list(offset, limit, total) {
+    const page = await read({tag:'LIST', month, offset, limit});
+    if (page?.ok !== true || page.error || page.success === false || page.month !== month ||
+        page.offset !== offset || !Number.isSafeInteger(page.total) || page.total < offset ||
+        (total !== undefined && page.total !== total) || !Array.isArray(page.patients) ||
+        page.returned !== page.patients.length || page.returned !== Math.min(limit,page.total-offset))
+      throw Error('incomplete');
+    page.patients.forEach((item,i) => {
+      if (rowNumber(item) !== offset+i+2 || !normalize(item.uhid)) throw Error('invalid row');
+    });
+    return page;
+  }
+  const [reply, first] = await Promise.all([
+    read({action:'check',month,uhid:row[0]}), list(0,2)
+  ]);
+  if (reply?.ok !== true || reply.month !== month) throw Error('lookup');
+  const before = parseCheck(reply, month);
+  const references = [...new Set(before.rows.map(rowNumber))];
+  const {total} = first;
+  const recent = total <= 2 ? first : await list(total-2,2,total);
+  const known = new Map();
+  for (const item of [...first.patients,...recent.patients]) known.set(item.rowNumber,item);
+  const sameAdmission = item => {
+    if (normalize(item.uhid) !== id) return false;
+    const date = dateOf(item);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error('invalid date');
+    return date === row[5];
+  };
+  // A prior row with this UHID and admission date is never overridable,
+  // even if the score, outcome, or other values have subsequently changed.
+  const duplicate = [...known.values()].find(sameAdmission);
+  if (duplicate) return {before, duplicate:duplicate.rowNumber};
+  if (before.duplicate) {
+    if (!references.length || references.includes(null) ||
+        (Number.isInteger(reply.matches) && reply.matches !== references.length))
+      throw Error('incomplete matches');
+    for (const n of references) {
+      const item = known.get(n) || (await list(n-2,1,total)).patients[0];
+      if (!item || normalize(item.uhid) !== id) throw Error('changed match');
+      if (sameAdmission(item)) return {before, duplicate:n};
+    }
+  }
+  // A recognized UHID on a different date may be a genuine readmission.
+  const matched = [...known.values()].filter(item => normalize(item.uhid) === id);
+  before.rows = [...new Set([...references,...matched.map(rowNumber)])];
+  before.duplicate = before.rows.length > 0;
+  return {before};
+}
+
+async function deliver(job, sending, bridgeRead) {
   const {url, secret, month, row, retryAt} = job;
   const stopped = message => ({status:'stopped', message});
   if (await fingerprint(url) !== hospitalFingerprint || !Array.isArray(row) || row.length !== 9)
     return stopped('Invalid connection or entry. No entry sent.');
-  let before = job.before;
-  if (!before) {
-    // The page may disappear while its own pre-check is still in flight.
-    const target = new URL(url);
-    target.search = new URLSearchParams({action:'check', month, uhid:row[0], auth:secret, authToken:secret});
-    let reply;
-    try { reply = await requestJSON(target, {}, 30000); }
-    catch { return {status:'check'}; }
-    try { before = parseCheck(reply, month); }
-    catch { return stopped('Unable to verify the admission. No entry sent.'); }
-    before.rows = before.rows.map(rowNumber).filter(Boolean);
-  }
-  if (typeof before.duplicate !== 'boolean' || currentMonth() !== month)
-    return stopped('Review the admission and month. No entry sent.');
   const key = await admissionKey(row);
-  const proof = {digest:await fingerprint(JSON.stringify([month,row])), hadMatch:before.duplicate};
+  const digest = await fingerprint(JSON.stringify([month,row]));
+  const existing = (previous,before) => ({status:'existing', previous, key, before, same:previous.digest === digest});
+  // Resolve known receipts without requiring another network request.
+  const receipt = await claim(key,'inspect');
+  if (receipt?.state === 'saved') return existing(receipt);
+  const read = async params => {
+    const query = {...params,auth:secret,authToken:secret};
+    if (bridgeRead) return bridgeRead(url,query);
+    const target = new URL(url);
+    target.search = new URLSearchParams(query);
+    try { return await requestJSON(target,{},30000); }
+    catch { throw Error('transport'); }
+  };
+  let before, duplicate;
+  try {
+    ({before,duplicate} = await checkLatest(job,read));
+    before.bridge = Boolean(bridgeRead);
+  } catch (error) {
+    if (!bridgeRead && error.message === 'transport') return {status:'check'};
+    return stopped('Could not verify the last two records and admission. No entry sent. Refresh Records and try again.');
+  }
+  if (currentMonth() !== month) return stopped('The sheet month changed. No entry sent.');
+  if (receipt && retryAt === undefined) return existing(receipt,before);
+  if (duplicate)
+    return stopped('Already recorded in row '+duplicate+' for this hospital ID and admission date. No entry sent.');
+  if (before.duplicate && !job.approved) return {status:'review',before};
   const at = Date.now();
-  const review = before.duplicate && !job.approved;
-  const previous = await claim(key, review ? 'inspect' : 'pending', retryAt, at, proof);
+  const proof = {digest,hadMatch:before.duplicate};
+  // The final atomic claim also protects two tabs that passed the same reads.
+  const previous = await claim(key,'pending',retryAt,at,proof);
   if (retryAt !== undefined && (previous?.at !== retryAt || previous.state !== 'pending'))
     return stopped('The receipt changed in another tab. No new entry sent. Check the monthly sheet.');
-  if (previous && retryAt === undefined)
-    return {status:'existing', previous, key, before, same:previous.digest === proof.digest};
-  if (review) return {status:'review', before};
+  if (previous && retryAt === undefined) return existing(previous,before);
 
   const pending = message => ({status:'uncertain', key, at, before, message});
   // Never let a detached client or broken status channel cancel the append.
@@ -174,7 +239,7 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
   self.addEventListener('message', event => {
     const port = event.ports[0];
     const source = event.source && new URL(event.source.url);
-    if (!port || source?.origin !== self.location.origin || source.pathname !== '/tools/apache2') return;
+    if (!port || source?.origin !== self.location.origin || !['/tools/apache2','/','/index.html'].includes(source.pathname)) return;
     event.waitUntil(deliver(event.data, () => port.postMessage({status:'sending'}))
       .catch(() => ({status:'unknown'}))
       .then(outcome => port.postMessage(outcome))

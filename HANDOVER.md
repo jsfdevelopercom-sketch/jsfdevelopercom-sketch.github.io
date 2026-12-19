@@ -1,3 +1,13 @@
+# APACHE II duplicate guard
+
+The latest two entries initially matched across all nine fields. A separate later read showed one fewer entry and two distinct final rows. No live row was appended or deleted by these checks. The event source cannot be inferred from the rows alone.
+
+The host and standalone form now share the same guarded delivery path. Preview results never authorize an append. A fresh UHID lookup and LIST read validate the current IST month. For more than two records the client requests the final two using the total and verifies the count, offsets and row numbers. An admission with the same trimmed, case-insensitive UHID and admission date is blocked even when other values differ. Only a verified different admission date can be confirmed. The client repeats the checks after confirmation. Incomplete or changed results stop the write. Both paths use the same IndexedDB transaction and single POST. Old active workers without these checks are skipped.
+
+Tests include tests/apache-latest.py, tests/apache-background.py, tests/apache-entry.py, tests/apache-writer.cjs and tests/host-layout.cjs. The guard in ops/apache-ii-writer is a separate server integration, tested on a fake Sheet only. The receiver project remains unavailable. Simultaneous requests from independent devices can race until the actual Apps Script serializes check and append. Do not claim a server-side guarantee based on the website checks.
+
+---
+
 # APACHE II direct records and monthly PDF
 
 The owner confirmed the sheet contains only test or anonymized entries and requested public access. Records opens the current month without a key, file or device registration. Anyone with the public URL can read and download the full selected month. Use only test or anonymized data. The form placeholders now reflect that. Leaving the records view clears the table. Deletion still requires a separate authorized Workspace editor and explicit confirmation.
