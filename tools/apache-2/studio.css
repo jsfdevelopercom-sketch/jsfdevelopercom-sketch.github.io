@@ -29,6 +29,7 @@ a{color:var(--teal);text-decoration:none;font-weight:700}
 .circle{width:38px;color:var(--muted)}
 .circle svg{height:23px;width:23px}
 .circle:hover,.soft:hover,.info:hover,.stepper button:hover{color:var(--teal);background:var(--aqua)}
+#destination{font-size:13px;line-height:1.4;padding:7px var(--gutter);background:#fff3d9;color:#784918;text-align:center}
 #status{font-size:14px;font-weight:650;padding:11px var(--gutter);background:#fff3d9;color:#784918;overflow-wrap:anywhere;text-align:center}
 #status:empty{display:none}
 #status[data-saved=true]{background:var(--aqua);color:#005449}

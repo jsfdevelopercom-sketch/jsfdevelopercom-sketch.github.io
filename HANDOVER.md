@@ -1,3 +1,15 @@
+# APACHE II age and background delivery
+
+The operator reports the active receiver sends rows to a copy. The client only selects a pinned Apps Script deployment and IST month. The receiver does not return workbook identity in its check response. Seven retired URLs returned 403 or 404 on synthetic checks. No verified replacement or writable project was available. Keep the destination warning until the hospital verifies the main workbook for checks, LIST and append. Reconcile existing rows and local admission receipts before attempting any resend. No live rows were written, moved or deleted during these checks.
+
+The standalone form at https://www.silicon-doctor.com/tools/apache2 accepts whole years 0–120. The sheet format and adult score calculation are unchanged. Below 18 the form and review identify the limits of adult mortality estimates.
+
+The page registers tools/apache-2/delivery.js as a message-only service worker. It receives the form snapshot synchronously on Submit, checks the pinned connection and current IST month, uses a fresh UHID check if needed, and holds the task open through a single append and its IndexedDB receipt. It has no fetch handler or patient queue. Duplicate admissions still require a live operator confirmation. A missing acknowledgement never triggers an automatic resend. Browsers without an active worker must stay on the page until the keepalive request starts. Loss of connectivity or termination of the entire browser can interrupt delivery.
+
+Run python tests/apache-background.py for the real worker against a loopback substitute with a test connection and key. Run python tests/apache-entry.py for the foreground path with intercepted writes. Keep service workers blocked in interception-only tests since page routes cannot intercept a worker's own network requests. No hospital write is needed for these tests.
+
+---
+
 # Public tool addresses · 19 December 2026
 
 Share https://www.silicon-doctor.com/tools/apache2 for the hospital form. The ICU directory is /tools/apacheicu. Use /tools/apache3 and /tools/apache4 for the other two bedside links. Share public tool names without query parameters, hyphens or a trailing slash. GitHub Pages serves extensionless paths from flat HTML files. Keep existing folder bookmarks working, including the old ICU links.

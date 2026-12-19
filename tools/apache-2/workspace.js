@@ -25,7 +25,7 @@ async function mountWorkspace(app) {
   const doc=app.document, by=id=>doc.getElementById(id), form=by('panelForm');
   const css=doc.createElement('link');
   css.rel='stylesheet';
-  css.href='/tools/apache-2/studio.css?v=7';
+  css.href='/tools/apache-2/studio.css?v=9';
   const loaded=new Promise((yes,no)=>{css.onload=yes;css.onerror=no;});
   doc.head.append(css);
   await loaded;
@@ -52,11 +52,12 @@ async function mountWorkspace(app) {
   <div class="columns">
     <div class="column demographics">
       <section class="tile" data-calculator-stage="0">
-        ${heading('patient','Patient details','Use the name and unique hospital ID from the admission record. Both are used to check for duplicate entries.')}
+        ${heading('patient','Patient details','Use the name and unique hospital ID from the admission record. The hospital ID is checked for duplicates.')}
         <div class="fields patient">
           ${field('patientName','Full name','',true)}
           ${field('uhid','Hospital ID (UHID)','',true)}
           ${field('age','Age','yr')}${field('sex','Sex')}
+          <p class="full tip" id="ageNote" hidden>APACHE II is an adult ICU score. Its mortality estimates are not validated for children.</p>
           ${field('admitDate','ICU admission')}${field('gcs','Glasgow Coma Scale','',false)}
           ${field('diagnosis','Diagnosis','',true)}
         </div>
@@ -101,7 +102,7 @@ async function mountWorkspace(app) {
           <div class="total"><span id="resApache"></span><small>/ 71</small></div>
           <div class="risks"><div>Non-operative<strong id="resMortNon"></strong></div><div>Post-operative<strong id="resMortPost"></strong></div></div>
         </div>
-        <p>Estimated mortality by score band</p>
+        <p id="riskNote">Estimated mortality by score band</p>
         <details id="breakdown" hidden><summary>Score breakdown</summary><div id="points"></div></details>
       </section>
       <section class="tile send">
@@ -117,7 +118,7 @@ async function mountWorkspace(app) {
   for(const placeholder of tree.querySelectorAll('[data-slot]')) placeholder.replaceWith(by(placeholder.dataset.slot));
   form.replaceChildren(...tree.childNodes);
   by('actionDock').remove();
-  const titles={patientName:'Enter full name',uhid:'Enter hospital ID',age:'18–120',diagnosis:'Primary ICU diagnosis',gcs:'3–15',ph:'6.8–7.8',hco3:'If no pH'};
+  const titles={patientName:'Enter full name',uhid:'Enter hospital ID',age:'0–120',diagnosis:'Primary ICU diagnosis',gcs:'3–15',ph:'6.8–7.8',hco3:'If no pH'};
   for(const el of form.querySelectorAll('input:not([type=radio])')){
     el.placeholder=titles[el.id]||'—';
     if(el.type==='number'&&el.inputMode!=='decimal')el.inputMode='numeric';
@@ -176,6 +177,9 @@ async function mountWorkspace(app) {
     const filled=id=>Boolean(by(id).value.trim()&&by(id).validity.valid);
     const n=required.filter(filled).length+Number(filled(app.radioVal('fio2')==='<50%'?'pao2':'aagrad'))+
        Number(filled('ph')||filled('hco3'))+Number(Boolean(app.radioVal('mortality')));
+    const child=filled('age') && by('age').valueAsNumber<18;
+    by('ageNote').hidden=!child;
+    by('riskNote').textContent=child ? 'Adult score only. Do not use these estimates for pediatric decisions.' : 'Estimated mortality by score band';
     by('count').textContent=n+' / 19';
     by('completion').value=n;
     by('completion').setAttribute('aria-label','Completed fields');

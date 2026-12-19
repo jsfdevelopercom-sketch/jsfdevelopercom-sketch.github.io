@@ -1,6 +1,6 @@
 /* Keep the original bedside calculation, nine-column row, IST month and
  * Google Apps Script transport together. This wrapper runs only on /tools/apache2.
- * It never imports a key, configures an endpoint or posts to the score-only API. */
+ * Delivery runs independently of the page when service workers are available. */
 (() => {
   'use strict';
   const frame = document.querySelector('#entry');
@@ -18,64 +18,29 @@
   recheck.hidden = true;
   notice.after(recheck);
 
-  // Never display a raw server error. It can include part of the submitted row.
-  function replyProblem(reply, month) {
-    const detail = String(reply?.error || reply?.message || '');
-    const ref = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(reply?.reqId)
-      ? ' Reference ' + reply.reqId + '.' : '';
-    const failed = reply?.ok === false || reply?.success === false || reply?.error;
-    if (reply?.duplicate === true || reply?.isDuplicate === true ||
-        reply?.tag === 'duplicate_entry' || reply?.status === 'duplicate_entry')
-      return {message:'Google Sheets flagged a possible duplicate.' + ref};
-    if (reply?.ok === false && reply.success !== true && /^unauthorized$/i.test(detail.trim()))
-      return {message:'Google Sheets refused access. Ask the administrator to check the connection.' + ref, rejected:true};
-    if (reply?.ok === false && reply.success !== true && /^bad row:/i.test(detail))
-      return {message:'Google Sheets rejected the row format. Review the entry or contact the administrator.' + ref, rejected:true};
-    if (failed && /quota|limit exceeded|too many times/i.test(detail))
-      return {message:'Google Apps Script reported a usage limit.' + ref};
-    if (failed && /permission|access denied|protected/i.test(detail))
-      return {message:'Google Sheets reported a permission problem.' + ref};
-    if (failed) return {message:'Google Sheets returned an error.' + ref};
-    if (reply?.month && reply.month !== month)
-      return {message:'Google Sheets replied for a different month.' + ref};
-    return null;
+  let registration;
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/tools/apache-2/delivery.js?v=9', {updateViaCache:'none'})
+      .then(reg => { registration = reg; })
+      .catch(() => {}); // Restricted browsers use a single keepalive request.
   }
-
-  /* A tab reload, lost response or second tab must not issue another POST.
-   * Store only a digest and delivery state. The existing site clears web
-   * storage on reload, so use an IndexedDB transaction as the claim. */
-  async function claim(key, state, replaceAt, started = Date.now(), proof = {}) {
-    const db = await new Promise((resolve, reject) => {
-      const open = indexedDB.open('icu-apache-receipts', 1);
-      open.onupgradeneeded = () => open.result.createObjectStore('delivery');
-      open.onerror = open.onblocked = () => reject(new Error());
-      open.onsuccess = () => resolve(open.result);
+  function sending() {
+    show('Sending to Google Sheets…');
+  }
+  function dispatch(worker, job) {
+    return new Promise((resolve, reject) => {
+      const {port1,port2} = new MessageChannel();
+      // A lost worker response is ambiguous. Never fall through to another POST.
+      function finish(result) {
+        clearTimeout(timer);
+        port1.close();
+        resolve(result);
+      }
+      const timer = setTimeout(() => finish({status:'unknown'}), 115000);
+      port1.onmessage = e => e.data.status === 'sending' ? sending() : finish(e.data);
+      try { worker.postMessage(job, [port2]); }
+      catch (error) { clearTimeout(timer); port1.close(); reject(error); }
     });
-    try {
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction('delivery', 'readwrite');
-        const store = tx.objectStore('delivery');
-        const read = store.get(key);
-        read.onsuccess = () => {
-          const ownPending = read.result?.state === 'pending' && read.result.at === replaceAt;
-          if (state === 'rejected') {
-            if (ownPending) store.delete(key);
-          } else if ((!read.result && replaceAt === undefined) || ownPending) {
-            store.put({ state, at: started, ...proof }, key);
-          }
-        };
-        tx.oncomplete = () => resolve(read.result);
-        tx.onabort = () => reject(new Error());
-      });
-    } finally { db.close(); }
-  }
-
-  async function admissionKey(row) {
-    return fingerprint(JSON.stringify([String(row[0]).trim().toUpperCase(), row[5]]));
-  }
-  async function fingerprint(key) {
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
-    return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
   }
 
   async function install() {
@@ -83,7 +48,7 @@
     const doc = frame.contentDocument;
     const form = doc.getElementById('panelForm');
     const submit = doc.getElementById('btnSubmit');
-    if (!form || !submit || !app.buildPayloadStrict || !app.postOnline || !app.checkDuplicateNow)
+    if (!form || !submit || !app.buildPayloadStrict || !app.currentConn || !app.bridgeGet)
       throw new Error();
     app.setMainTab('form');
     // Limit the mounted view to the original clinical form and its action dock.
@@ -127,51 +92,10 @@
     const connectionUrl = () => app.sanitizeExecUrl(app.currentConn().url);
     const hospitalUrl = connectionUrl();
     const defaultConnection = () => hospitalUrl === connectionUrl();
-    if (await fingerprint(hospitalUrl) !== 'cb48286d0834ff95187daffbe2ff6d10d41a4445023db85fe98e3e345d884dc8') {
+    if (await fingerprint(hospitalUrl) !== hospitalFingerprint) {
       show('Custom connection detected. Use a browser with the hospital default connection.');
       return;
     }
-    /* Apps Script's HTML bridge needs a second frame and external scripts.
-     * In production those took longer than the old 22 s deadline. Use the
-     * same deployment's JSON interface first. Retry reads only. A lost POST
-     * response can already represent a committed row in the hospital Sheet. */
-    const bridgeWrite = app.bridgePost;
-    async function requestJSON(url, options, timeout) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeout);
-      try {
-        const response = await fetch(url, { ...options, signal: controller.signal,
-          credentials:'omit', cache:'no-store', referrerPolicy:'no-referrer' });
-        if (!response.ok) throw Error('transport');
-        return await response.json();
-      } finally { clearTimeout(timer); }
-    }
-
-    // Select the proven transport before invoking the original row writer.
-    // Never fall back from one write transport to another after dispatch.
-    let useBridge = false;
-    app.bridgePost = async (url, payload, options) => {
-      if (url !== hospitalUrl || !defaultConnection()) throw Error('connection');
-      let reply;
-      try {
-        reply = useBridge ? await bridgeWrite(url, payload, options)
-          : await requestJSON(url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-              body:JSON.stringify(payload)}, options.hardTimeoutMs);
-      } catch (error) {
-        const failure = {message: error.name === 'AbortError' || error.message === 'Bridge POST timeout'
-          ? 'Timed out waiting for Google Sheets.'
-          : error.name === 'SyntaxError' ? 'Google Sheets returned an unreadable reply.'
-          : 'The connection to Google Sheets failed during submission.'};
-        throw Object.assign(Error("transport"), {failure});
-      }
-      let failure = replyProblem(reply, payload.month);
-      if (failure || !app.isOkish(reply)) {
-        failure ||= {message:'Google Sheets returned an unrecognized receipt.'};
-        throw Object.assign(Error('receipt'), {failure});
-      }
-      return reply;
-    };
-
     const identity = () => ({
       uhid:app.valStr('uhid'), patientName:app.valStr('patientName'), month:app.istMonthYYYYMM()
     });
@@ -211,24 +135,9 @@
         text(entry.mortalityYN) === row[8];
     }
 
-    function rowNumber(item) {
-      const value = item?.rowNumber ?? item?.rowIndex ?? item?.row ?? item;
-      return /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value)) &&
-        Number(value) >= 2 ? Number(value) : null;
-    }
-
     async function lookup(id, bridgeOnly = false) {
       const {reply, bridge} = await readSheet({action:'check', month:id.month, uhid:id.uhid}, bridgeOnly);
-      if (!reply || reply.ok === false || reply.success === false || reply.error ||
-          (reply.month && reply.month !== id.month)) throw Error('receiver');
-      const rows = [reply.rows, reply.matches, reply.duplicates].filter(Array.isArray).flat();
-      const duplicate = app.looksDuplicate(reply) || rows.length > 0;
-      if (!duplicate && !(reply.duplicate === false || reply.isDuplicate === false ||
-          reply.matches === 0 || reply.status === 'no_duplicate' ||
-          Array.isArray(reply.matches) || Array.isArray(reply.duplicates))) throw Error('format');
-      const verified = reply.ok === true && reply.month === id.month && reply.duplicate !== false &&
-        reply.isDuplicate !== false && reply.status !== 'no_duplicate' && reply.matches !== 0;
-      return {duplicate, bridge, rows, verified};
+      return parseCheck(reply, id.month, bridge);
     }
 
     // Check may return just sheet row numbers. Read only the referenced
@@ -255,19 +164,6 @@
       return {duplicate:true};
     }
 
-    async function confirmed(attempt, byRead) {
-      recheck.hidden = true;
-      let message = byRead ? 'Saved. All nine APACHE II fields verified in Google Sheets.'
-        : 'Google Sheets confirmed the APACHE II submission.';
-      try {
-        const receipt = await claim(attempt.key, 'saved', attempt.at);
-        if (receipt?.state !== 'saved' && receipt?.at !== attempt.at) throw Error('changed');
-      } catch {
-        message += ' Local receipt unavailable. Do not resubmit.';
-      }
-      show(message, true);
-    }
-
     async function reconcile(attempt, reason, automatic) {
       const {id, at} = attempt;
       recheck.hidden = true;
@@ -280,7 +176,8 @@
           await new Promise(resolve => setTimeout(resolve, 2000));
           result = await verify(attempt);
         }
-        if (result.saved) return await confirmed(attempt, true);
+        if (result.saved) return show(await saveReceipt(attempt.key, at,
+          'Saved. All nine APACHE II fields verified in Google Sheets.'), true);
         if (!automatic && !result.duplicate && Date.now() - at >= 120000 &&
             JSON.stringify(id) === JSON.stringify(identity())) {
           check = null;
@@ -298,7 +195,7 @@
       recheck.onclick = () => reconcile(attempt, reason, false);
     }
 
-    // Blur and Submit share the same in-flight check. A stale lookup can
+    // Submit can reuse a completed check. A stale lookup can
     // never approve a different UHID, name or month. Cache no patient rows.
     // The legacy indicator hides after two seconds, even if the operator
     // has moved on to History. Keep the actual result next to the UHID until
@@ -331,7 +228,8 @@
         if (result.duplicate) reportCheck('duplicate','Possible duplicate. Check this admission.');
         else reportCheck('none','No duplicate UHID this month');
         // Retain only reference numbers from the pre-submit lookup.
-        return {...result, rows:result.rows.map(rowNumber).filter(Boolean)};
+        active.result = {...result, rows:result.rows.map(rowNumber).filter(Boolean)};
+        return active.result;
       }).catch(error => {
         if (active !== check) return null;
         check = null;
@@ -373,7 +271,6 @@
     fix.className = 'correct';
     note.replaceChildren(fix);
     const field = id => doc.getElementById(id);
-    field('age').min = '18';
     // Preserve actual lab precision. step=0.1 rejected values such as Cr 1.23
     // after the original scoring function had accepted them.
     for (const input of form.querySelectorAll('input[type=number]')) {
@@ -439,9 +336,8 @@
       if (busy || !refresh()) return;
       busy = true;
       submit.disabled = true;
-      let claimed = false, attempt;
+      let claimed = false;
       const id = identity();
-      let key, started;
       recheck.hidden = true;
       try {
         const { sheetRow: row } = app.buildPayloadStrict();
@@ -452,63 +348,62 @@
         if (!defaultConnection()) throw new Error();
         form.inert = true;
         show('Checking for an existing admission…');
-        const result = await checkAdmission();
-        if (!result || result.error) return show((result?.error || 'Admission changed. Please retry.') + ' No entry sent.');
-        useBridge = result.bridge;
-        key = await admissionKey(row);
-        if (!defaultConnection() || check?.key !== lookupKey(identity()) ||
-            JSON.stringify(app.buildPayloadStrict().sheetRow) !== JSON.stringify(row))
-          return show('Admission changed. Review and submit again. No entry sent.');
-        // Bind a pending attempt to the original month and nine values, without
-        // storing the form. A reload may have a different score for the same admission.
-        const proof = {digest:await fingerprint(JSON.stringify([id.month,row])), hadMatch:result.duplicate};
-        started = Date.now();
-        const previous = await claim(key, 'pending', undefined, started, proof);
-        if (previous?.state === 'saved') { claimed = true; return show('Already submitted for this admission. No second row sent.'); }
-        if (previous) {
-          const age = Date.now() - previous.at;
-          if (age < 120000 || result.duplicate || !confirm(uncertain +
-              ' Only retry if you have independently verified the previous submission is absent. Retry now?')) {
-            claimed = true;
-            if (previous.digest !== proof.digest || previous.hadMatch)
-              return show('An earlier submission is pending. Check the monthly sheet. No new entry sent.');
-            return await reconcile({id, key, row, at:previous.at, before:{bridge:result.bridge,rows:[]}},
-              'An earlier submission is pending. No new entry sent.', true);
+        // Snapshot and hand off in the click handler, before yielding to navigation.
+        const job = {url:hospitalUrl, secret:app.currentConn().secret, month:id.month, row};
+        if (check?.key === lookupKey(id) && check.expires > Date.now()) job.before = check.result;
+        let outcome;
+        for (;;) {
+          const background = registration?.active;
+          if (background?.state === 'activated') {
+            outcome = await dispatch(background, job);
+          } else {
+            show('Keep this page open until sending starts. Checking the admission…');
+            job.before ||= await checkAdmission();
+            if (!job.before || job.before.error) return show('Admission check failed. No entry sent.');
+            if (!defaultConnection() || JSON.stringify(app.buildPayloadStrict().sheetRow) !== JSON.stringify(row))
+              return show('Admission changed. No entry sent.');
+            outcome = await deliver(job, sending);
           }
-          started = Date.now();
-          const rechecked = await claim(key, 'pending', previous.at, started, proof);
-          if (rechecked?.at !== previous.at || rechecked.state !== 'pending') {
-            claimed = true;
-            return show('The receipt changed in another tab. No new entry sent. Check the monthly sheet.');
+          const {status, key, at, before, previous, message} = outcome;
+          if (status === 'check') {
+            // Only a failed read may fall back to the legacy iframe lookup.
+            if (job.before) return show('Admission check failed. No entry sent.');
+            job.before = await checkAdmission();
+            if (!job.before || job.before.error) return show('Admission check failed. No entry sent.');
+            continue;
           }
-        }
-        if (result.duplicate && !confirm('Possible duplicate. Have you verified this is a separate admission?')) {
-          await claim(key, 'rejected', started);
-          return show('No entry sent. Check the admission before continuing.');
-        }
-        if (!defaultConnection() || app.istMonthYYYYMM() !== id.month) {
-          await claim(key, 'rejected', started);
-          throw new Error();
-        }
-        attempt = {id, row, key, at:started, before:result};
-        claimed = true;
-        show('Sending to Google Sheets. Please keep this page open.');
-        await app.postOnline(row);
-        await confirmed(attempt, false);
-      } catch (error) {
-        const failure = error.failure;
-        if (!claimed) return show('Submission stopped before sending. Check the form and browser storage.');
-        // Only explicit pre-write rejections can release our own pending claim.
-        // A timeout or ambiguous error must never cause a second POST.
-        if (failure?.rejected) {
-          try {
-            await claim(key, 'rejected', started);
+          if (status === 'review') {
+            if (!confirm('Possible duplicate. Have you verified this is a separate admission?'))
+              return show('No entry sent. Check the admission before continuing.');
+            job.before = before;
+            job.approved = true;
+            continue;
+          }
+          if (status === 'stopped') {
             claimed = false;
             check = null;
-            return show(failure.message);
-          } catch { /* Keep the pending lock if local storage failed. */ }
+            return show(message);
+          }
+          claimed = true;
+          if (status === 'existing') {
+            if (previous.state === 'saved') return show('Already submitted for this admission. No second row sent.');
+            if (!job.retryAt && Date.now() - previous.at >= 120000 && !before.duplicate && confirm(uncertain +
+                ' Only retry if you have independently verified the previous submission is absent. Retry now?')) {
+              job.before = before;
+              job.retryAt = previous.at;
+              continue;
+            }
+            if (!outcome.same || previous.hadMatch)
+              return show('An earlier submission is pending. Check the monthly sheet. No new entry sent.');
+            return await reconcile({id, key, row, at:previous.at, before:{bridge:before.bridge,rows:[]}},
+              'An earlier submission is pending. No new entry sent.', true);
+          }
+          if (status === 'saved') return show(message, true);
+          if (status === 'uncertain') return await reconcile({id, key, row, at, before}, message, true);
+          return show(uncertain);
         }
-        await reconcile(attempt, failure?.message || 'No valid receipt received.', true);
+      } catch {
+        show(claimed ? uncertain : 'Submission stopped before sending. Check the form and browser storage.');
       } finally {
         busy = false;
         form.inert = claimed;
@@ -526,9 +421,6 @@
     show('');
   }
 
-  window.addEventListener('beforeunload', e => {
-    if (busy) { e.preventDefault(); e.returnValue = ''; }
-  });
   frame.addEventListener('load', async () => {
     frame.className = '';
     try { await install(); }

@@ -160,7 +160,7 @@ def check_review():
         frame.locator('[data-calculator-step="3"]').click()
         assert submit_button.is_enabled() and not note.is_visible(), key
 
-    for key, invalid, valid in [('age','17','50'),('gcs','16','15'),('gcs','14.5','15'),
+    for key, invalid, valid in [('age','-1','0'),('age','121','17'),('age','1.5','50'),('gcs','16','15'),('gcs','14.5','15'),
                                 ('ph','8','7.404'),('hr','80.1','80'),('diagnosis','=1','Test')]:
         edit(key,invalid)
         assert submit_button.is_disabled() and note.is_visible(),key
@@ -185,7 +185,7 @@ def check_review():
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=shutil.which('chromium'),args=['--no-sandbox','--disable-dev-shm-usage'])
-    page = browser.new_page(viewport={'width':390,'height':844},is_mobile=True)
+    page = browser.new_page(service_workers='block',viewport={'width':390,'height':844},is_mobile=True)
     page.route('**/*',handle)
     page.on('pageerror',lambda e:errors.append(e.name))
     page.on('dialog',lambda d:d.accept() if mode=='old_duplicate' else d.dismiss())
