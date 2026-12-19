@@ -27,7 +27,16 @@ def handle(route):
         writes.append((data['month'], data['sheetRow']))
         if mode == 'lost':
             return route.abort()
-        return route.fulfill(json={'ok': mode != 'reject'}, headers={'Access-Control-Allow-Origin': '*'})
+        reply = {
+            'reject': {'ok':False},
+            'badrow': {'ok':False,'error':'Bad row: private data'},
+            'unauthorized': {'ok':False,'error':'Unauthorized'},
+            'protected': {'ok':False,'error':'Protected range private data',
+                          'reqId':'12345678-1234-1234-1234-123456789abc'},
+            'mismatch': {'ok':True,'month':'2000-01'},
+            'duplicatewrite': {'ok':False,'tag':'duplicate_entry'}
+        }.get(mode, {'ok':True})
+        return route.fulfill(json=reply, headers={'Access-Control-Allow-Origin': '*'})
     if req.method != 'GET':
         return route.abort()
     if u.hostname == HOST:
@@ -178,7 +187,42 @@ with sync_playwright() as p:
             enter(identifier+mode)
             submit('has not confirmed')
             assert len(writes)==count+1
+            assert 'earlier submission' in page.locator('#status').inner_text()
+        page.evaluate("() => {const now=Date.now(); Date.now=()=>now+121000}")
+        mode='normal'
+        page.get_by_role('button',name='Check status without resending').click()
+        page.wait_for_function("document.querySelector('#status').textContent.includes('Only retry')")
+        assert len(writes)==count+1 and frame.locator('#btnSubmit').is_enabled()
+        submit('earlier submission')  # Declining the confirmation must keep the lock.
+        assert len(writes)==count+1 and frame.locator('#btnSubmit').is_disabled()
+        page.evaluate("() => {Date.now=()=>new Date().getTime()}")
         print('PASS lost or negative replies remain unconfirmed, no replay')
+        for mode, reason in [('badrow','rejected the row format'),('unauthorized','refused access'),
+                             ('protected','permission problem'),('mismatch','different month'),
+                             ('duplicatewrite','possible duplicate')]:
+            frame=load()
+            enter(identifier+mode)
+            count=len(writes)
+            submit(reason)
+            message=page.locator('#status').inner_text()
+            assert 'private data' not in message and len(writes)==count+1
+            if mode in ('badrow','unauthorized'):
+                assert frame.locator('#btnSubmit').is_enabled()
+                mode='normal'
+                submit('confirmed the APACHE II')
+                assert len(writes)==count+2
+            else:
+                if mode=='protected':
+                    assert '12345678-1234-1234-1234-123456789abc' in message
+                assert frame.locator('#btnSubmit').is_disabled()
+                before=len(reads)
+                for mode, text in [('duplicate','possible match'),('normal','No match'),('denied','status check failed')]:
+                    page.get_by_role('button',name='Check status without resending').click()
+                    page.wait_for_function("s=>document.querySelector('#status').textContent.includes(s)",arg=text)
+                    assert len(writes)==count+1
+                    assert frame.locator('#btnSubmit').is_disabled()
+                assert len(reads)==before+3
+        print('PASS explicit rejection, manual retry, private errors redacted, read-only recheck')
         mode='normal'
         frame=load()
         enter(identifier+'precision')

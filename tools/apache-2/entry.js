@@ -12,11 +12,39 @@
     notice.dataset.saved = String(saved);
   };
   const uncertain = 'Google Sheets has not confirmed this entry. Check the monthly sheet before submitting again.';
+  const recheck = document.createElement('button');
+  recheck.type = 'button';
+  recheck.textContent = 'Check status without resending';
+  recheck.hidden = true;
+  notice.after(recheck);
+
+  // Never display a raw server error. It can include part of the submitted row.
+  function replyProblem(reply, month) {
+    const detail = String(reply?.error || reply?.message || '');
+    const ref = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(reply?.reqId)
+      ? ' Reference ' + reply.reqId + '.' : '';
+    const failed = reply?.ok === false || reply?.success === false || reply?.error;
+    if (reply?.duplicate === true || reply?.isDuplicate === true ||
+        reply?.tag === 'duplicate_entry' || reply?.status === 'duplicate_entry')
+      return {message:'Google Sheets flagged a possible duplicate.' + ref};
+    if (reply?.ok === false && reply.success !== true && /^unauthorized$/i.test(detail.trim()))
+      return {message:'Google Sheets refused access. Ask the administrator to check the connection.' + ref, rejected:true};
+    if (reply?.ok === false && reply.success !== true && /^bad row:/i.test(detail))
+      return {message:'Google Sheets rejected the row format. Review the entry or contact the administrator.' + ref, rejected:true};
+    if (failed && /quota|limit exceeded|too many times/i.test(detail))
+      return {message:'Google Apps Script reported a usage limit.' + ref};
+    if (failed && /permission|access denied|protected/i.test(detail))
+      return {message:'Google Sheets reported a permission problem.' + ref};
+    if (failed) return {message:'Google Sheets returned an error.' + ref};
+    if (reply?.month && reply.month !== month)
+      return {message:'Google Sheets replied for a different month.' + ref};
+    return null;
+  }
 
   /* A tab reload, lost response or second tab must not issue another POST.
    * Store only a digest and delivery state. The existing site clears web
    * storage on reload, so use an IndexedDB transaction as the claim. */
-  async function claim(key, state, replaceAt) {
+  async function claim(key, state, replaceAt, started = Date.now()) {
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open('icu-apache-receipts', 1);
       open.onupgradeneeded = () => open.result.createObjectStore('delivery');
@@ -29,8 +57,12 @@
         const store = tx.objectStore('delivery');
         const read = store.get(key);
         read.onsuccess = () => {
-          if (!read.result || state === 'saved' || (replaceAt && read.result.state === 'pending' && read.result.at === replaceAt))
-            store.put({ state, at: Date.now() }, key);
+          const ownPending = read.result?.state === 'pending' && read.result.at === replaceAt;
+          if (state === 'rejected') {
+            if (ownPending) store.delete(key);
+          } else if ((!read.result && replaceAt === undefined) || state === 'saved' || ownPending) {
+            store.put({ state, at: started }, key);
+          }
         };
         tx.oncomplete = () => resolve(read.result);
         tx.onabort = () => reject(new Error());
@@ -118,11 +150,26 @@
     // Select the proven transport before invoking the original row writer.
     // Never fall back from one write transport to another after dispatch.
     let useBridge = false;
-    app.bridgePost = (url, payload, options) => {
+    app.bridgePost = async (url, payload, options) => {
       if (url !== hospitalUrl || !defaultConnection()) throw Error('connection');
-      if (useBridge) return bridgeWrite(url, payload, options);
-      return requestJSON(url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-        body:JSON.stringify(payload)}, options.hardTimeoutMs);
+      let reply;
+      try {
+        reply = useBridge ? await bridgeWrite(url, payload, options)
+          : await requestJSON(url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+              body:JSON.stringify(payload)}, options.hardTimeoutMs);
+      } catch (error) {
+        const failure = {message: error.name === 'AbortError' || error.message === 'Bridge POST timeout'
+          ? 'Timed out waiting for Google Sheets.'
+          : error.name === 'SyntaxError' ? 'Google Sheets returned an unreadable reply.'
+          : 'The connection to Google Sheets failed during submission.'};
+        throw Object.assign(Error("transport"), {failure});
+      }
+      let failure = replyProblem(reply, payload.month);
+      if (failure || !app.isOkish(reply)) {
+        failure ||= {message:'Google Sheets returned an unrecognized receipt.'};
+        throw Object.assign(Error('receipt'), {failure});
+      }
+      return reply;
     };
 
     const identity = () => ({
@@ -151,6 +198,36 @@
           reply.matches === 0 || reply.status === 'no_duplicate' ||
           Array.isArray(reply.matches) || Array.isArray(reply.duplicates))) throw Error('format');
       return {duplicate, bridge};
+    }
+
+    // A match by name or UHID alone cannot prove this particular row was saved.
+    // This action is read-only, bypasses the pre-submit cache and never unlocks
+    // submits a row. A manual retry still requires the original time guard
+    // and independent confirmation that the prior row is missing.
+    function pending(id, reason, attemptedAt) {
+      show(reason + ' ' + uncertain);
+      recheck.hidden = false;
+      recheck.onclick = async () => {
+        recheck.disabled = true;
+        show('Checking ' + id.month + ' without resending…');
+        try {
+          const result = await lookup(id);
+          if (!result.duplicate && Date.now() - attemptedAt >= 120000 &&
+              JSON.stringify(id) === JSON.stringify(identity())) {
+            check = null;
+            form.inert = false;
+            recheck.hidden = true;
+            refresh();
+            return show('No match found for ' + id.month + '. No new entry sent. Only retry if you have verified the row is missing in the monthly sheet.');
+          }
+          show((result.duplicate
+            ? 'Google Sheets found a possible match for ' + id.month + '. Verify the row before doing anything else.'
+            : 'No match found for ' + id.month + ' yet. Verify the monthly sheet before retrying.') +
+            ' No new entry sent.');
+        } catch {
+          show('The status check failed. No new entry sent. ' + uncertain);
+        } finally { recheck.disabled = false; }
+      };
     }
 
     // Blur and Submit share the same in-flight check. A stale lookup can
@@ -282,6 +359,9 @@
       busy = true;
       submit.disabled = true;
       let claimed = false, saved = false;
+      const id = identity();
+      let key, started;
+      recheck.hidden = true;
       try {
         const { sheetRow: row } = app.buildPayloadStrict();
         if (!Array.isArray(row) || row.length !== 9 || !Number.isInteger(row[6]) || row[6] < 0 || row[6] > 71)
@@ -296,32 +376,49 @@
         useBridge = result.bridge;
         if (result.duplicate && !confirm('Possible duplicate. Have you verified this is a separate admission?'))
           return show('No entry sent. Check the admission before continuing.');
-        const key = await admissionKey(row);
+        key = await admissionKey(row);
         if (!defaultConnection() || check?.key !== JSON.stringify(identity()) ||
             JSON.stringify(app.buildPayloadStrict().sheetRow) !== JSON.stringify(row))
           return show('Admission changed. Review and submit again. No entry sent.');
-        const previous = await claim(key, 'pending');
+        started = Date.now();
+        const previous = await claim(key, 'pending', undefined, started);
         if (previous?.state === 'saved') { claimed = true; return show('Already submitted for this admission. No second row sent.'); }
         if (previous) {
           const age = Date.now() - previous.at;
           if (age < 120000 || result.duplicate || !confirm(uncertain +
-              ' Only retry if you have independently verified the previous submission is absent. Retry now?'))
-            return show(uncertain);
-          const rechecked = await claim(key, 'pending', previous.at);
-          if (rechecked?.at !== previous.at || rechecked.state !== 'pending') return show(uncertain);
+              ' Only retry if you have independently verified the previous submission is absent. Retry now?')) {
+            claimed = true;
+            return pending(id, 'An earlier submission is pending. No new entry sent.', previous.at);
+          }
+          started = Date.now();
+          const rechecked = await claim(key, 'pending', previous.at, started);
+          if (rechecked?.at !== previous.at || rechecked.state !== 'pending') {
+            claimed = true;
+            return pending(id, 'The receipt changed in another tab. No new entry sent.', started);
+          }
         }
         if (!defaultConnection()) throw new Error();
         claimed = true;
         show('Sending to Google Sheets. Please keep this page open.');
-        const reply = await app.postOnline(row);
-        if (!app.isOkish(reply) || reply.error || reply.ok === false || reply.success === false || reply.duplicate || reply.tag === 'duplicate_entry')
-          throw new Error();
+        await app.postOnline(row);
         saved = true;
         await claim(key, 'saved');
         show('Google Sheets confirmed the APACHE II submission.', true);
-      } catch {
-        show(saved ? 'Google Sheets confirmed. Local receipt unavailable. Do not resubmit.'
-          : claimed ? uncertain : 'Submission stopped before sending. Check the form and browser storage.');
+      } catch (error) {
+        const failure = error.failure;
+        if (saved) return show('Google Sheets confirmed. Local receipt unavailable. Do not resubmit.', true);
+        if (!claimed) return show('Submission stopped before sending. Check the form and browser storage.');
+        // Only explicit pre-write rejections can release our own pending claim.
+        // A timeout or ambiguous error must never cause a second POST.
+        if (failure?.rejected) {
+          try {
+            await claim(key, 'rejected', started);
+            claimed = false;
+            check = null;
+            return show(failure.message);
+          } catch { /* Keep the pending lock if local storage failed. */ }
+        }
+        pending(id, failure?.message || 'No valid receipt received.', started);
       } finally {
         busy = false;
         form.inert = claimed;

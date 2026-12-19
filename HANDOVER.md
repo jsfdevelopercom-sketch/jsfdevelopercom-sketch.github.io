@@ -1,3 +1,13 @@
+# APACHE II hospital submission recovery · 19 December 2026
+
+The public ICU entry at /tools/apache-2/ uses sheet-form-5. Previous versions kept a pending receipt even for a definite authentication or row validation rejection. They displayed one warning for rejection, an uncertain write and a blocked retry. The reported entry's actual storage state remains unknown.
+
+Explicit Unauthorized and Bad row responses now release only the matching local pending attempt for manual correction. Other errors keep the duplicate guard. Check status without resending runs the existing monthly lookup, bypassing its pre-submit cache. A possible match cannot confirm an exact row. After two minutes without a match the user can retry from the same form only after independently verifying absence and confirming. No automatic resend. No change to scoring, row order, destination or credentials.
+
+Local Chromium tests passed with intercepted writes including double-click, lost reply, rejection, retry, read-only check and validation. A live synthetic duplicate check returned zero matches. An authenticated POST stripped of the row before transmission returned a row validation rejection with a request reference, and the browser enabled manual retry. No valid live row was sent. Successful append and exact readback remain unverified. No patient data or paid calls used.
+
+---
+
 # Verified public deployment — 18 November 2026
 
 Application1da9404f1f6c18d7f2458d2f2183089007939a9c. GitHub Pages44397054369 and host-layout44397054718 PASS. Public APACHE family, II, III, IV and qSOFA addresses return200 after trailing-slash redirect. Backend application90f601c05b9b1d568341117f34babd242c00c7c8 is live: health204, case-evidence-tools-20261118.1, SHA25676e775b63f8c5a4e8517754e2d8766a5c09e7a80e3aec361249352be14875fed. Actual public-frame APACHE II/III submissions pass at390/1280px (synthetic normal physiology/age50:2/5points); archived original IV form loads45 inputs. Zero paid calls. Original IV remains externally hosted/adult non-CABG, not a new local or clinically qualified implementation. Backend full CI is still running; focused checks and deployment are verified. See backend running handover PDF and docs/evidence/case-evidence-tools-deployed-20261118.json for sanitized receipts. This subsequent handover-only commit does not change application assets.
