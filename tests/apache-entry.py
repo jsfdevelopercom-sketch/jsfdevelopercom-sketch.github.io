@@ -12,6 +12,16 @@ URL = 'https://' + HOST + '/tools/apache-2/'
 lookup = '--lookup' in sys.argv
 mode = 'normal'
 writes, reads, errors = [], [], []
+row_reads = []
+recovery = {'verified','late','inline','wrong_month','wrong_number','partial',
+            'noaccess','wrong_field','manual','unreadable','old_duplicate','same_after_reload'}
+def saved_record():
+    row=list(writes[-1][1])
+    if mode=='wrong_field':
+        row[changed] = 'different' if changed not in [2,6,7] else row[changed]+1
+    return dict(rowNumber=11,uhid=row[0],name=row[1],age=str(row[2]),sex=row[3],dx=row[4],
+                admissionDate='/'.join(row[5].split('-')[::-1]),apacheScore=str(row[6]),
+                mortalityPct=str(row[7])+'.0',mortalityYN=row[8])
 identifier = 'ZZTEST-' + uuid.uuid4().hex[:10]
 
 
@@ -25,7 +35,9 @@ def handle(route):
             return route.abort()
         data = json.loads(req.post_data)
         writes.append((data['month'], data['sheetRow']))
-        if mode == 'lost':
+        if mode == 'unreadable':
+            return route.fulfill(body='not json',headers={'Access-Control-Allow-Origin':'*'})
+        if mode == 'lost' or mode in recovery:
             return route.abort()
         reply = {
             'reject': {'ok':False},
@@ -48,6 +60,18 @@ def handle(route):
         return route.fulfill(status=404)
     if u.hostname == 'script.google.com':
         q = parse_qs(u.query)
+        if q.get('tag') == ['LIST']:
+            if (lookup or mode not in recovery or not writes or q.get('limit')!=['1'] or
+                    q.get('offset')!=['9'] or q.get('month')!=[writes[-1][0]]):
+                errors.append('unexpected list read')
+                return route.abort()
+            row_reads.append(mode)
+            record=saved_record()
+            if mode=='wrong_number': record['rowNumber']=12
+            reply=dict(ok=True,month=writes[-1][0],offset=9,patients=[record])
+            if mode=='wrong_month': reply['month']='2000-01'
+            if mode=='noaccess': reply['ok']=False
+            return route.fulfill(json=reply,headers={'Access-Control-Allow-Origin':'*'})
         if q.get('action') != ['check'] or not q.get('uhid',[''])[0].startswith('ZZTEST-'):
             errors.append('unexpected lookup')
             return route.abort()
@@ -60,6 +84,14 @@ def handle(route):
             msg = {'__APACHE_BRIDGE__':True,'cb':q['cb'][0],'data':{'ok':True,'duplicate':False}}
             return route.fulfill(content_type='text/html',body='<script>top.postMessage('+json.dumps(msg)+',"*")</script>')
         reply = {'ok':True, 'duplicate':mode=='duplicate','month':q['month'][0]}
+        if mode=='old_duplicate':
+            reply.update(duplicate=True,rows=[11],matches=1)
+        if mode in recovery and writes and writes[-1][1][0]==reads[-1]:
+            if mode!='late' or reads.count(reads[-1])>=3:
+                reply.update(duplicate=True,rows=[11],matches=1)
+                if mode=='inline': reply['rows']=[saved_record()]
+                if mode in ('partial','manual','same_after_reload'):
+                    reply['rows']=[{'uhid':reads[-1],'name':'SYNTHETIC TEST'}]
         if mode == 'malformed':
             reply = {'ok':True}
         if mode == 'denied':
@@ -154,7 +186,7 @@ with sync_playwright() as p:
     page = browser.new_page(viewport={'width':390,'height':844},is_mobile=True)
     page.route('**/*',handle)
     page.on('pageerror',lambda e:errors.append(e.name))
-    page.on('dialog',lambda d:d.dismiss())
+    page.on('dialog',lambda d:d.accept() if mode=='old_duplicate' else d.dismiss())
     frame = load()
     started = time.monotonic()
     enter(identifier)
@@ -223,6 +255,51 @@ with sync_playwright() as p:
                     assert frame.locator('#btnSubmit').is_disabled()
                 assert len(reads)==before+3
         print('PASS explicit rejection, manual retry, private errors redacted, read-only recheck')
+        for mode in ['verified','late','inline','unreadable','manual']:
+            frame=load()
+            uid=identifier+mode
+            enter(uid)
+            count=len(writes)
+            start=len(row_reads)
+            if mode=='manual':
+                submit('possible match')
+                mode='verified'
+                page.get_by_role('button',name='Check status without resending').click()
+                page.wait_for_function("document.querySelector('#status').dataset.saved==='true'")
+            else:
+                submit('All nine APACHE II fields verified')
+            assert page.locator('#status').get_attribute('data-saved')=='true'
+            assert len(row_reads)==start+(mode!='inline')
+            assert len(writes)==count+1 and frame.locator('#btnSubmit').is_disabled()
+            mode='normal'
+            frame=load()
+            enter(uid)
+            submit('Already submitted')
+            assert len(writes)==count+1
+        print('PASS lost/invalid replies, delayed visibility, exact inline and numbered records, manual recovery and durable receipt')
+        mode='same_after_reload'
+        frame=load()
+        uid=identifier+mode
+        enter(uid)
+        count=len(writes)
+        submit('possible match')
+        frame=load()
+        mode='verified'
+        enter(uid)
+        submit('All nine APACHE II fields verified')
+        assert len(writes)==count+1
+        print('PASS re-entered pending admission verified before duplicate prompt, no replay')
+        cases=[('wrong_field',field) for field in range(9)]
+        cases.extend((case,None) for case in ['wrong_month','wrong_number','partial','noaccess','old_duplicate'])
+        for mode,changed in cases:
+            frame=load()
+            enter(identifier+str(len(writes)))
+            count=len(writes)
+            submit('has not confirmed')
+            assert page.locator('#status').get_attribute('data-saved')=='false'
+            assert len(writes)==count+1 and frame.locator('#btnSubmit').is_disabled()
+        assert row_reads.count('wrong_field')==9
+        print('PASS each of nine fields mismatched independently, partial match, denied read, wrong month and wrong row')
         mode='normal'
         frame=load()
         enter(identifier+'precision')

@@ -1,3 +1,15 @@
+# APACHE II automatic confirmation · 19 December 2026
+
+The operator confirmed that the reported row reached the sheet. The original reply was unavailable, so the specific cause of the missed acknowledgement remains unknown. The ICU form now uses sheet-form-6.
+
+After an uncertain append the form bypasses the pre-submit cache and checks the original month. If the record has not appeared, the form checks once more after two seconds. The check may supply a complete row or row numbers. For numbered matches, the form requests one row at a time from LIST, starting with the newest and checking up to three. It compares all nine fields, including the displayed admission date and predicted mortality. The form excludes known matches from before the write. A verified row marks the local receipt saved. A partial match, unreadable response or failed lookup leaves the receipt pending with a read-only status button. Verification never repeats the write.
+
+The local pending receipt includes a digest of the submitted month and row for recovery after reload. No raw row is stored there. Older pending receipts without this digest require independent verification. The score, write payload, connection and manual retry safeguards are unchanged.
+
+The live LIST schema was checked read-only with a one-row limit. No row values were logged or retained. Chromium recovery tests intercept Google requests, simulate missing replies and compare exact and mismatched records. No test entry was written to the hospital workbook.
+
+---
+
 # APACHE II hospital submission recovery · 19 December 2026
 
 The public ICU entry at /tools/apache-2/ uses sheet-form-5. Previous versions kept a pending receipt even for a definite authentication or row validation rejection. They displayed one warning for rejection, an uncertain write and a blocked retry. The reported entry's actual storage state remains unknown.
