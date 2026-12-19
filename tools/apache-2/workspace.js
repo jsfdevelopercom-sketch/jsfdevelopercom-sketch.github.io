@@ -26,7 +26,7 @@ async function mountWorkspace(app) {
   const doc=app.document, by=id=>doc.getElementById(id), form=by('panelForm');
   const css=doc.createElement('link');
   css.rel='stylesheet';
-  css.href='/tools/apache-2/studio.css?v=10';
+  css.href='/tools/apache-2/studio.css?v=11';
   const loaded=new Promise((yes,no)=>{css.onload=yes;css.onerror=no;});
   doc.head.append(css);
   await loaded;
@@ -119,7 +119,7 @@ async function mountWorkspace(app) {
   for(const placeholder of tree.querySelectorAll('[data-slot]')) placeholder.replaceWith(by(placeholder.dataset.slot));
   form.replaceChildren(...tree.childNodes);
   by('actionDock').remove();
-  const titles={patientName:'Enter full name',uhid:'Enter hospital ID',age:'0–120',diagnosis:'Primary ICU diagnosis',gcs:'3–15',ph:'6.8–7.8',hco3:'If no pH'};
+  const titles={patientName:'Test name or alias',uhid:'Anonymized ID',age:'0–120',diagnosis:'Primary ICU diagnosis',gcs:'3–15',ph:'6.8–7.8',hco3:'If no pH'};
   for(const el of form.querySelectorAll('input:not([type=radio])')){
     el.placeholder=titles[el.id]||'—';
     if(el.type==='number'&&el.inputMode!=='decimal')el.inputMode='numeric';

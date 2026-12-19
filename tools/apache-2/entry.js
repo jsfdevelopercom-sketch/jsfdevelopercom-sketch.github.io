@@ -99,9 +99,9 @@
     const identity = () => ({
       uhid:app.valStr('uhid'), patientName:app.valStr('patientName'), month:app.istMonthYYYYMM()
     });
-    async function readSheet(params, bridge = false, recordsKey) {
+    async function readSheet(params, bridge = false) {
       if (!defaultConnection()) throw Error('connection');
-      const secret = recordsKey ?? app.currentConn().secret;
+      const secret = app.currentConn().secret;
       const query = {...params, auth:secret, authToken:secret};
       if (!bridge) {
         const url = new URL(hospitalUrl);
@@ -412,9 +412,8 @@
       }
     }, true);
     next.onclick = () => location.reload();
-    initRecords(app, async (month, offset, limit, key) => {
-      if (!key || !key.trim()) throw Error('access');
-      const {reply} = await readSheet({tag:'LIST', month, offset, limit}, false, key);
+    initRecords(app, async (month, offset, limit) => {
+      const {reply} = await readSheet({tag:'LIST', month, offset, limit});
       return reply;
     }, () => busy);
     frame.className = 'ready';

@@ -1,22 +1,17 @@
-/* Open the full month on a provisioned browser. Discard rows when leaving
- * Records or after inactivity. The Workspace editor checks deletion separately. */
+/* Load the public test or anonymized dataset only when Records opens. Discard rows when leaving
+ * Records. The Workspace editor checks deletion separately. */
 function initRecords(app, list, sending) {
   const el=id=>document.getElementById(id);
   const panel=el('records');
+  // Discard only the obsolete setup key. Keep submission receipts intact.
+  try { indexedDB.deleteDatabase('apache-records-access'); } catch {}
   const monthNow=app.istMonthYYYYMM();
   panel.innerHTML=`
     <div class="recordHeading">
       <div><button class="return">${icon('back')} Assessment</button>
         <h1>Sheet records</h1><p class="muted">APACHE II · Google Sheets</p></div>
-      <button class="soft" id="lock" hidden>Forget browser</button>
     </div>
-    <section class="tile" id="setup" hidden>
-      <div class="section-head"><i>${icon('sheet')}</i><h2>Enable this browser</h2></div>
-      <p class="muted">Select your private staff setup file once on this device. Keep the file and this browser private.</p>
-      <input id="setupFile" type="file" accept=".html,text/html" hidden>
-      <button id="choose" class="primary">Choose setup file ${icon('arrow')}</button>
-    </section>
-    <div id="listing" hidden>
+    <div id="listing">
       <section class="tile filters" aria-label="Record filters">
         <div><label for="month">Sheet month</label><input id="month" type="month" value="${monthNow}" required></div>
         <div><label for="day">Admission date</label><input id="day" type="date"></div>
@@ -51,7 +46,7 @@ function initRecords(app, list, sending) {
     </dialog>`;
   const download=el('downloadMonth');
   let loadedPeriod='';
-  let key='', all=[], selected, epoch=0, idle, returning=false;
+  let all=[], selected, epoch=0, returning=false;
   const month=el('month'), day=el('day'), search=el('search'), warning=el('warning');
   const status=msg=>{el('recordStatus').textContent=msg;};
   const value=x=>String(x??'').trim();
@@ -63,83 +58,38 @@ function initRecords(app, list, sending) {
     el('warningText').textContent='';
     warning.close();
   }
-  function lock() {
-    clearTimeout(idle);
-    epoch++; key=''; all=[]; returning=false; forgetSelection();
+  function clearRecords() {
+    epoch++; all=[]; returning=false; forgetSelection();
     el('rows').replaceChildren();
     search.value=day.value=el('editor').value='';
-    el('listing').hidden=el('lock').hidden=true;
-    el('setup').hidden=true;
     download.disabled=true;
     loadedPeriod='';
     el('period').textContent=el('quantity').textContent='';
     el('reload').disabled=false;
     status('');
   }
-  function resetIdle() {
-    clearTimeout(idle);
-    if(key) idle=setTimeout(()=>{lock();location.hash='assessment';},300000);
-  }
-  for(const event of ['pointerdown','keydown','scroll'])panel.addEventListener(event,resetIdle,true);
-  window.addEventListener('pagehide',lock);
+  window.addEventListener('pagehide',clearRecords);
   function route() {
     const open=location.hash==='#records';
     if (open && sending()) {history.replaceState(null,'',location.pathname+location.search);return;}
     if(!open){
-      lock();
+      clearRecords();
       if(location.hash==='#assessment')history.replaceState(history.state,'',location.pathname);
     }
     document.body.classList.toggle('records-open',open);
     panel.hidden=!open;
-    if(open)openRecords();
+    if(open)load();
   }
   panel.querySelector('.return').onclick=()=>{location.hash='assessment';};
   window.addEventListener('hashchange',route);
-  async function openRecords(grant=setupGrant) {
-    setupGrant=undefined;
-    lock();
-    const ticket=epoch;
-    status('Opening records…');
-    try {
-      const secret=await staffAccess.unlock(grant);
-      if(ticket!==epoch || panel.hidden)return;
-      if(!secret){el('setup').hidden=false;status('');return;}
-      key=secret;
-      el('listing').hidden=el('lock').hidden=false;
-      await load();
-    }catch{
-      if(ticket!==epoch)return;
-      el('setup').hidden=false;
-      status('Could not enable records. Check the staff setup file and browser storage.');
-    }
-  }
-  el('choose').onclick=()=>el('setupFile').click();
-  el('setupFile').onchange=async event=>{
-    const file=event.target.files[0], ticket=epoch;
-    event.target.value='';
-    if(!file)return;
-    try {
-      if(file.size>16384)throw Error('size');
-      const grant=/https:\/\/www\.silicon-doctor\.com\/tools\/apache2#setup=([a-zA-Z0-9_-]{43})"/.exec(await file.text())?.[1];
-      if(!grant)throw Error('file');
-      if(ticket===epoch)openRecords(grant);
-    }catch{if(ticket===epoch)status('Choose the private APACHE II staff setup file.');}
-  };
-  el('lock').onclick=async()=>{
-    lock();
-    try {
-      await staffAccess.forget();
-      el('setup').hidden=false;
-      status('Staff access removed from this browser.');
-    }catch{status('Could not remove access. Clear this site’s browser data.');}
-  };
   window.addEventListener('pageshow',event=>{if(event.persisted)route();});
   function render() {
     forgetSelection();
     const term=search.value.trim().toLocaleLowerCase();
     const shown=all.filter(({row})=>(!day.value||iso(row.admitDate)===day.value)&&
       (!term||[row.uhid,row.name,row.diagnosis].some(v=>value(v).toLocaleLowerCase().includes(term))));
-    el('quantity').textContent=all.length?shown.length+' of '+all.length+' records':'No records in this month';
+    el('quantity').textContent=all.length ? (shown.length===all.length?'':shown.length+' of ')+all.length+
+      (all.length===1?' record':' records') : 'No records in this month';
     const body=el('rows');body.replaceChildren();
     for(const entry of shown){
       const {row,n}=entry;
@@ -176,10 +126,9 @@ function initRecords(app, list, sending) {
     forgetSelection();all=[];el('rows').replaceChildren();el('quantity').textContent='';
     el('period').textContent='';
     el('reload').disabled=false;
-    if(!key || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)){
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)){
       status('Select a valid sheet month.');return;
     }
-    resetIdle();
     el('period').textContent=new Intl.DateTimeFormat('en',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'));
     status('Reading the monthly sheet…');
     el('reload').disabled=true;
@@ -188,7 +137,7 @@ function initRecords(app, list, sending) {
       let total;
       do {
         const offset=records.length;
-        const response=await list(period,offset,200,key);
+        const response=await list(period,offset,200);
         if(ticket!==epoch)return;
         const chunk=decode(response,period,offset);
         if(total===undefined)total=response.total;
@@ -210,13 +159,13 @@ function initRecords(app, list, sending) {
     }
   }
   download.onclick=async()=>{
-    if(!all.length||month.value!==loadedPeriod||!key||download.disabled)return;
+    if(!all.length||month.value!==loadedPeriod||panel.hidden||download.disabled)return;
     const ticket=epoch, period=loadedPeriod;
     download.disabled=true;
     status('Preparing the entire month, including filtered rows…');
     try {
       await loadPdfTools();
-      if(ticket!==epoch||month.value!==period||!key)return;
+      if(ticket!==epoch||month.value!==period||panel.hidden)return;
       const report=monthlyReport(period,all);
       report.save('APACHE-II-'+period+'.pdf');
       status('Full month PDF prepared · '+all.length+' records. Store it securely.');
@@ -248,7 +197,7 @@ function initRecords(app, list, sending) {
     el('warningText').textContent='Rechecking the selected row…';
     warning.showModal();
     try{
-      const response=await list(period,n-2,1,key);
+      const response=await list(period,n-2,1);
       const [current]=decode(response,period,n-2);
       const data=JSON.stringify(canonical(row));
       if(current?.n!==n||JSON.stringify(canonical(current.row))!==data)throw Error('changed');
@@ -271,6 +220,6 @@ function initRecords(app, list, sending) {
     warning.close();returning=true;
     status('Confirm in the hospital editor, then refresh to verify the sheet.');
   };
-  window.addEventListener('focus',()=>{if(returning&&key){returning=false;load();}});
+  window.addEventListener('focus',()=>{if(returning&&!panel.hidden){returning=false;load();}});
   route();
 }

@@ -104,7 +104,7 @@ function monthlyReport(period, records) {
     pdf.setFont('Report','normal').setFontSize(9).setTextColor(muted);
     pdf.text('Full month   /   Exported '+date+' IST',width-margin,59,{align:'right'});
     pdf.setDrawColor('#c8dadd').line(margin,height-34,width-margin,height-34);
-    pdf.text('CONFIDENTIAL   /   Authorized clinical staff only',margin,height-18);
+    pdf.text('SiliconDoctor   /   APACHE II   /   Monthly records',margin,height-18);
     pdf.text('Page '+i+' of '+pages,width-margin,height-18,{align:'right'});
   }
   return pdf;

@@ -29,7 +29,6 @@ a{color:var(--teal);text-decoration:none;font-weight:700}
 .circle{width:38px;color:var(--muted)}
 .circle svg{height:23px;width:23px}
 .circle:hover,.soft:hover,.info:hover,.stepper button:hover{color:var(--teal);background:var(--aqua)}
-#destination{font-size:13px;line-height:1.4;padding:7px var(--gutter);background:#fff3d9;color:#784918;text-align:center}
 #status{font-size:14px;font-weight:650;padding:11px var(--gutter);background:#fff3d9;color:#784918;overflow-wrap:anywhere;text-align:center}
 #status:empty{display:none}
 #status[data-saved=true]{background:var(--aqua);color:#005449}
@@ -281,9 +280,7 @@ input,select,.chip{scroll-margin-block:60px 105px}
 .recordHeading,.filters,.ledgerTitle,.dialogButtons{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .recordHeading{margin:24px 0}
 .return{margin-bottom:15px;color:var(--teal);font-size:14px}
-#setup{margin:6vh auto;width:min(100%,420px);padding:26px}
 #warning label{margin-top:22px}
-#setup .primary{margin-top:16px;width:100%}
 #records .filters{display:grid;grid-template-columns:1fr 1fr 2fr auto auto;align-items:end}
 .filters>*{min-width:0}
 #records input{height:43px}
@@ -317,7 +314,6 @@ tbody tr:is(:hover,:has(:checked)) td{background:#eaf8f5}
  #records input{padding:0 6px;font-size:14px}
  .recordHeading{margin-top:16px}
  .recordHeading h1{font-size:23px}
- .recordHeading .soft{font-size:13px;padding-inline:8px}
  .ledgerTitle{padding:14px;flex-wrap:wrap}
  .ledgerTitle h2{font-size:16px}
  .recordActions{width:100%;gap:7px;display:grid;grid-template-columns:1fr 1fr}
@@ -330,7 +326,6 @@ tbody tr:is(:hover,:has(:checked)) td{background:#eaf8f5}
  td,th{padding:11px 9px;font-size:12px}
  td:nth-child(2){min-width:110px;max-width:127px}
  #records{padding-bottom:12px}
- #setup{margin-top:12px}
  #records .soft{padding-inline:10px}
  #tableWrap{max-height:52dvh}
 }

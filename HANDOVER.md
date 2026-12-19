@@ -1,18 +1,18 @@
-# APACHE II browser setup and monthly PDF
+# APACHE II direct records and monthly PDF
 
-The Records icon on https://www.silicon-doctor.com/tools/apache2 opens the current month on enabled browsers. Use the private HTML setup file once or select it from Records. Never commit or publicly share that file. Its link uses a fragment which the host removes before loading subresources. The browser keeps a non-extractable CryptoKey in IndexedDB. Forget browser removes it. Leaving Records or five minutes of inactivity clears loaded rows. The separate Workspace editor still requires its own approval.
+The owner confirmed the sheet contains only test or anonymized entries and requested public access. Records opens the current month without a key, file or device registration. Anyone with the public URL can read and download the full selected month. Use only test or anonymized data. The form placeholders now reflect that. Leaving the records view clears the table. Deletion still requires a separate authorized Workspace editor and explicit confirmation.
 
-This browser setup controls the user interface only. The legacy submission page still contains the original shared credential. Individual authorization and revocation require changes to the hospital receiver. To rotate setup files, run scripts/issue_apache_browser.py with an unused private HTML output path outside the repository, publish only the updated access-envelope.js and bump its version in tools/apache2.html. Rotation of the browser file alone cannot revoke access to the underlying Google endpoint.
+The prior setup scripts and warning banner have been removed. The sheet destination and submission logic are unchanged. The Apps Script still does not identify the workbook. The COPY issue remains unverified.
 
-Full month PDF exports the verified loaded month locally, independent of search and day filters. The locally served jsPDF 4.2.1 and AutoTable 5.0.9 UMD files come from their npm packages with MIT licenses. The two report fonts are static instances of the existing Manrope variable font covered by Manrope-LICENSE.txt. The generated PDF contains patient details and must stay private. The receiver still does not identify the underlying workbook.
+Full month PDF exports the verified loaded month locally, independent of search and day filters. The locally served jsPDF 4.2.1 and AutoTable 5.0.9 UMD files come from their npm packages with MIT licenses. The two report fonts are static instances of the existing Manrope variable font covered by Manrope-LICENSE.txt. The PDF contains all nine fields plus sheet row numbers.
 
-tests/apache-layout.py uses synthetic data, an independent test setup and blocked service workers. It verifies browser enablement, persistence and removal, pagination and all 205 synthetic records in the downloaded PDF with filters applied. The test requires Python cryptography, Playwright, Chromium and pdftotext.
+tests/apache-layout.py uses intercepted synthetic data and blocked service workers. It verifies direct access on a fresh browser, pagination and all 205 synthetic records in the downloaded PDF with filters applied. The test requires Playwright, Chromium and pdftotext.
 
 ---
 
 # APACHE II age and background delivery
 
-The operator reports the active receiver sends rows to a copy. The client only selects a pinned Apps Script deployment and IST month. The receiver does not return workbook identity in its check response. Seven retired URLs returned 403 or 404 on synthetic checks. No verified replacement or writable project was available. Keep the destination warning until the hospital verifies the main workbook for checks, LIST and append. Reconcile existing rows and local admission receipts before attempting any resend. No live rows were written, moved or deleted during these checks.
+The operator reports the active receiver sends rows to a copy. The client only selects a pinned Apps Script deployment and IST month. The receiver does not return workbook identity in its check response. Seven retired URLs returned 403 or 404 on synthetic checks. No verified replacement or writable project was available. Reconcile existing rows and local admission receipts before attempting any resend. No live rows were written, moved or deleted during these checks.
 
 The standalone form at https://www.silicon-doctor.com/tools/apache2 accepts whole years 0–120. The sheet format and adult score calculation are unchanged. Below 18 the form and review identify the limits of adult mortality estimates.
 

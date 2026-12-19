@@ -2,12 +2,7 @@
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright
-import base64, os, re, shutil, subprocess
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-key,iv=os.urandom(32),os.urandom(12)
-grant=base64.urlsafe_b64encode(key).decode().rstrip('=')
-envelope=base64.b64encode(iv+AESGCM(key).encrypt(iv,b'example-key',b'apache-records-v1')).decode()
+import re, shutil, subprocess
 
 root = Path(__file__).resolve().parents[1]
 out = root/'target'/'apache-layout'
@@ -25,9 +20,10 @@ def handle(route):
     if url.hostname==host:
         f=root/url.path.lstrip('/')
         if url.path=='/tools/apache2': f=f.with_suffix('.html')
-        if f.name=='access-envelope.js':
-            return route.fulfill(content_type='text/javascript',body=f"const apacheEnvelope='{envelope}';")
         if f.is_dir():f=f/'index.html'
+        if f==root/'index.html':
+            source=re.sub(r"const ONLINE_SECRET\s*=\s*'[^']+'", "const ONLINE_SECRET='example-key'", f.read_text())
+            return route.fulfill(content_type='text/html',body=source)
         return route.fulfill(path=f) if f.is_file() else route.fulfill(status=404)
     if url.hostname=='script.google.com':
         q=parse_qs(url.query)
@@ -79,13 +75,7 @@ with sync_playwright() as p:
     assert not reads
     print('PASS 12 layouts, fold transition with draft, guided steps, desktop toggle')
     page.locator('#recordsLink').click()
-    page.wait_for_selector('#choose')
-    assert not reads and not page.locator('#access').count()
-    page.set_input_files('#setupFile',dict(name='wrong.html',mimeType='text/html',buffer=b'irrelevant'))
-    page.wait_for_function("document.querySelector('#recordStatus').textContent.includes('private')")
-    assert not reads
-    page.set_input_files('#setupFile',dict(name='staff.html',mimeType='text/html',
-          buffer=f'<a href="https://{host}/tools/apache2#setup={grant}">'.encode()))
+    assert not page.locator('#setup,#unlock,#access,#setupFile,#destination,#lock').count()
     page.wait_for_function('document.querySelectorAll("#rows tr").length===205')
     assert reads==[(0,200),(200,200)]
     page.fill('#month','2026-02')
@@ -103,6 +93,7 @@ with sync_playwright() as p:
     dl.value.save_as(archive)
     text=subprocess.check_output(['pdftotext','-layout',str(archive),'-']).decode()
     pages=[p for p in text.split('\f') if p.strip()]
+    assert 'CONFIDENTIAL' not in text
     assert len(pages)>1
     assert all('February 2026' in p and 'Diagnosis' in p and 'Page '+str(i)+' of '+str(len(pages)) in p for i,p in enumerate(pages,1))
     assert sorted(re.findall(r'TEST-\d{4}',text))==['TEST-'+str(i) for i in range(1000,1205)]
@@ -128,20 +119,14 @@ with sync_playwright() as p:
     page.locator('#recordsLink').click()
     page.wait_for_function('document.querySelectorAll("#rows tr").length===205')
     assert page.locator('#listing').is_visible()
-    page.locator('#lock').click()
-    page.wait_for_selector('#choose')
-    assert page.locator('#rows tr').count()==0
     page.locator('.return').click()
     page.wait_for_selector('iframe.ready')
+    assert page.locator('#rows tr').count()==0
     assert frame.locator('#patientName').input_value()=='Synthetic draft'
-    page.locator('#recordsLink').click()
-    page.wait_for_selector('#choose')
-    page.goto('about:blank')
-    page.goto('https://'+host+'/tools/apache2#setup='+grant)
+    page.goto('https://'+host+'/tools/apache2#records')
     page.wait_for_function('document.querySelectorAll("#rows tr").length===205')
-    assert grant not in page.url
     page.reload()
     page.wait_for_function('document.querySelectorAll("#rows tr").length===205')
     assert not errors, errors
-    print('PASS month pagination, date and text filters, stale row protection, warning, cancel, lock, draft preservation')
+    print('PASS automatic open, direct link, reload, pagination, filters, stale row protection, delete confirmation and draft preservation')
     browser.close()
