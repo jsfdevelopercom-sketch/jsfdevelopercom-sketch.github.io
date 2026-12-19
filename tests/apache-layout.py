@@ -1,0 +1,111 @@
+"""Chromium responsive and record checks. Intercept all traffic, including Sheet reads."""
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+from playwright.sync_api import sync_playwright
+import shutil
+
+root = Path(__file__).resolve().parents[1]
+out = root/'target'/'apache-layout'
+out.mkdir(parents=True,exist_ok=True)
+host='www.silicon-doctor.com'
+reads=[]
+errors=[]
+stale=False
+def handle(route):
+    req=route.request
+    url=urlparse(req.url)
+    if req.method!='GET':
+        errors.append('Unexpected write')
+        return route.abort()
+    if url.hostname==host:
+        f=root/url.path.lstrip('/')
+        if f.is_dir():f=f/'index.html'
+        return route.fulfill(path=f) if f.is_file() else route.fulfill(status=404)
+    if url.hostname=='script.google.com':
+        q=parse_qs(url.query)
+        if q.get('tag')!=['LIST'] or q.get('auth')!=['example-key']:
+            errors.append('Unapproved lookup')
+            return route.abort()
+        offset=int(q['offset'][0])
+        limit=int(q['limit'][0])
+        month=q['month'][0]
+        reads.append((offset,limit))
+        patients=[]
+        for i in range(offset,min(offset+limit,205)):
+            patients.append(dict(rowNumber=i+2,uhid='TEST-'+str(1000+i),name='Example '+str(i+1),
+                admissionDate=str(1+i%15).zfill(2)+'/02/2026',age=str(41+i%14),sex='Female' if i%2 else 'Male',
+                dx='Synthetic example',apacheScore='7' if stale else '6',mortalityPct='8.0',mortalityYN='N'))
+        return route.fulfill(json=dict(ok=True,month=month,offset=offset,total=205,patients=patients,returned=len(patients)),headers={'Access-Control-Allow-Origin':'*'})
+    return route.fulfill(content_type='text/html',body='')
+
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--no-sandbox','--disable-dev-shm-usage'])
+    page=browser.new_page(viewport={'width':1440,'height':960})
+    page.on('pageerror',lambda e:errors.append(e.name))
+    page.route('**/*',handle)
+    page.goto('https://'+host+'/tools/apache-2/')
+    page.wait_for_selector('iframe.ready')
+    frame=page.locator('#entry').element_handle().content_frame()
+    def snap(name):
+        page.wait_for_timeout(150)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),name
+        if page.locator('#entry').is_visible():
+            assert frame.evaluate('document.documentElement.scrollWidth <= innerWidth'),name
+            assert frame.evaluate("""Array.from(document.querySelectorAll('input,select')).every(e=>!e.offsetWidth||e.getBoundingClientRect().right<=innerWidth)"""),name
+        page.screenshot(path=out/(str(name)+'.png'))
+    for w,h in [(1920,1080),(1440,960),(1366,768),(1280,800),(1060,810),(912,1368),(768,915),(700,768),(390,844),(344,882),(320,780),(882,344)]:
+        page.set_viewport_size({'width':w,'height':h})
+        snap(w)
+        assert frame.locator('#panelForm').get_attribute('data-view')==('all' if w>=700 else 'guided')
+    page.set_viewport_size({'width':344,'height':882})
+    frame.fill('#patientName','Synthetic draft')
+    for i in [1,2,3]:
+        frame.locator('[data-calculator-step="'+str(i)+'"]').click()
+        snap('stage-'+str(i))
+    page.set_viewport_size({'width':768,'height':915})
+    assert frame.locator('#patientName').input_value()=='Synthetic draft'
+    frame.locator('#guided').click()
+    frame.locator('[data-calculator-step="0"]').click()
+    frame.locator('#all').click()
+    assert frame.locator('#btnSubmit').is_visible()
+    assert not reads
+    print('PASS 12 layouts, fold transition with draft, guided steps, desktop toggle')
+    page.locator('#recordsLink').click()
+    page.wait_for_selector('#access')
+    assert not reads
+    page.fill('#access','example-key')
+    page.locator('#unlock button').click()
+    page.wait_for_function('document.querySelectorAll("#rows tr").length===205')
+    assert reads==[(0,200),(200,200)]
+    page.fill('#month','2026-02')
+    page.wait_for_function('document.querySelectorAll("#rows tr").length===205')
+    page.set_viewport_size({'width':1366,'height':830})
+    snap('records')
+    page.fill('#day','2026-02-10')
+    assert page.locator('#rows tr').count()==14
+    page.fill('#search','1204')
+    assert page.locator('#rows tr').count()==1
+    page.locator('#reset').click()
+    page.set_viewport_size({'width':344,'height':882})
+    page.locator('#rows input').first.check()
+    snap('mobile-records')
+    stale=True
+    page.locator('#remove').click()
+    page.wait_for_function('document.querySelector("#warningText").textContent.includes("Unable")')
+    assert page.locator('#confirm').is_disabled()
+    page.locator('#cancel').click()
+    stale=False
+    page.locator('#remove').click()
+    page.wait_for_function('!document.querySelector("#confirm").disabled')
+    snap('warning')
+    page.locator('#confirm').click()
+    assert 'restricted' in page.locator('#warningText').inner_text()
+    page.locator('#cancel').click()
+    page.locator('#lock').click()
+    assert page.locator('#rows tr').count()==0
+    page.locator('.return').click()
+    page.wait_for_selector('iframe.ready')
+    assert frame.locator('#patientName').input_value()=='Synthetic draft'
+    assert not errors, errors
+    print('PASS month pagination, date and text filters, stale row protection, warning, cancel, lock, draft preservation')
+    browser.close()

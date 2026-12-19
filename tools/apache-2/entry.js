@@ -3,7 +3,7 @@
  * It never imports a key, configures an endpoint or posts to the score-only API. */
 (() => {
   'use strict';
-  const frame = document.querySelector('iframe');
+  const frame = document.querySelector('#entry');
   const notice = document.querySelector('#status');
   const next = document.querySelector('#next');
   let busy = false;
@@ -175,9 +175,9 @@
     const identity = () => ({
       uhid:app.valStr('uhid'), patientName:app.valStr('patientName'), month:app.istMonthYYYYMM()
     });
-    async function readSheet(params, bridge = false) {
+    async function readSheet(params, bridge = false, recordsKey) {
       if (!defaultConnection()) throw Error('connection');
-      const {secret} = app.currentConn();
+      const secret = recordsKey ?? app.currentConn().secret;
       const query = {...params, auth:secret, authToken:secret};
       if (!bridge) {
         const url = new URL(hospitalUrl);
@@ -218,7 +218,7 @@
     }
 
     async function lookup(id, bridgeOnly = false) {
-      const {reply, bridge} = await readSheet({action:'check', ...id, name:id.patientName}, bridgeOnly);
+      const {reply, bridge} = await readSheet({action:'check', month:id.month, uhid:id.uhid}, bridgeOnly);
       if (!reply || reply.ok === false || reply.success === false || reply.error ||
           (reply.month && reply.month !== id.month)) throw Error('receiver');
       const rows = [reply.rows, reply.matches, reply.duplicates].filter(Array.isArray).flat();
@@ -313,19 +313,23 @@
       indicator.style.whiteSpace = 'normal';
       indicator.style.color = ({duplicate:'#835009', error:'#9b2323'})[state] || '#176352';
     }
-    let check;
+    // A filled UHID is enough. Changes to the name never send partial names
+    // to Google or restart a valid UHID lookup. Submission revalidates the full row.
+    let check, debounce;
+    const lookupKey = id => JSON.stringify([id.month,id.uhid]);
     function checkAdmission() {
+      clearTimeout(debounce);
       const id = identity();
-      const key = JSON.stringify(id);
+      const key = lookupKey(id);
       if (check?.key === key && check.expires > Date.now()) return check.promise;
       const active = {key, expires:Infinity};
       check = active;
-      reportCheck('checking', 'Checking admission…');
+      reportCheck('checking', 'Checking this UHID…');
       active.promise = lookup(id).then(result => {
-        if (active !== check || JSON.stringify(identity()) !== key) return null;
+        if (active !== check || lookupKey(identity()) !== key) return null;
         active.expires = Date.now() + 30000;
         if (result.duplicate) reportCheck('duplicate','Possible duplicate. Check this admission.');
-        else reportCheck('none','No duplicates');
+        else reportCheck('none','No duplicate UHID this month');
         // Retain only reference numbers from the pre-submit lookup.
         return {...result, rows:result.rows.map(rowNumber).filter(Boolean)};
       }).catch(error => {
@@ -345,24 +349,28 @@
       if (!input) continue;
       input.removeEventListener('blur',app.onBlurTrigger,true);
       input.removeEventListener('focus',app.onFocusCancel,true);
+      if (id !== 'uhid') continue;
+      function checkTypedId() {
+        const uhid = app.valStr('uhid');
+        if (uhid && !/^[=+@-]/.test(uhid) && !busy && !form.inert) checkAdmission();
+      }
       input.addEventListener('input', () => {
+        clearTimeout(debounce);
         check = null;
         reportCheck('', '');
         if (!busy) show('');
+        debounce = setTimeout(checkTypedId, 650);
       });
-      input.addEventListener('blur', () => {
-        if (app.bothFilled() && !busy) checkAdmission();
-      });
+      input.addEventListener('blur', checkTypedId);
     }
 
     /* The embedded form toggles data-visible but the host stylesheet ignores
      * it. Keep the score, correction link and submit gate on one decision,
      * including when a delayed calculation fires during a Sheets request. */
     const note = doc.getElementById('incompleteNote');
-    const card = doc.getElementById('resultsCard');
     const fix = doc.createElement('button');
     fix.type = 'button';
-    fix.style.cssText = 'width:100%;text-align:left;white-space:normal;color:#813d12';
+    fix.className = 'correct';
     note.replaceChildren(fix);
     const field = id => doc.getElementById(id);
     field('age').min = '18';
@@ -374,6 +382,9 @@
         input.inputMode = 'decimal';
       }
     }
+    const updateWorkspace = await mountWorkspace(app);
+    const card = doc.getElementById('resultsCard');
+    reportCheck('', '');
     function problem() {
       for (const input of form.querySelectorAll('input,select')) {
         if (input.type === 'radio') {
@@ -399,6 +410,7 @@
       const blocked = Boolean(issue || submit.disabled);
       submit.disabled = blocked || busy || form.inert;
       card.hidden = blocked;
+      updateWorkspace(!blocked);
       note.hidden = !blocked;
       note.dataset.visible = String(blocked);
       if (blocked) fix.textContent = issue?.[1] || app.validateLight().why;
@@ -444,7 +456,7 @@
         if (!result || result.error) return show((result?.error || 'Admission changed. Please retry.') + ' No entry sent.');
         useBridge = result.bridge;
         key = await admissionKey(row);
-        if (!defaultConnection() || check?.key !== JSON.stringify(identity()) ||
+        if (!defaultConnection() || check?.key !== lookupKey(identity()) ||
             JSON.stringify(app.buildPayloadStrict().sheetRow) !== JSON.stringify(row))
           return show('Admission changed. Review and submit again. No entry sent.');
         // Bind a pending attempt to the original month and nine values, without
@@ -505,6 +517,11 @@
       }
     }, true);
     next.onclick = () => location.reload();
+    initRecords(app, async (month, offset, limit, key) => {
+      if (!key || !key.trim()) throw Error('access');
+      const {reply} = await readSheet({tag:'LIST', month, offset, limit}, false, key);
+      return reply;
+    }, () => busy);
     frame.className = 'ready';
     show('');
   }
@@ -515,7 +532,7 @@
   frame.addEventListener('load', async () => {
     frame.className = '';
     try { await install(); }
-    catch { show('Hospital form unavailable. Reload this page before entering data.'); }
+    catch (error) { console.error(error.name); show('Hospital form unavailable. Reload this page before entering data.'); }
   });
   frame.src = '/?panel=form';
 })();

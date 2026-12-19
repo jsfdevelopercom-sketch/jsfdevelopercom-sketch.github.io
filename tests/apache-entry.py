@@ -72,7 +72,7 @@ def handle(route):
             if mode=='wrong_month': reply['month']='2000-01'
             if mode=='noaccess': reply['ok']=False
             return route.fulfill(json=reply,headers={'Access-Control-Allow-Origin':'*'})
-        if q.get('action') != ['check'] or not q.get('uhid',[''])[0].startswith('ZZTEST-'):
+        if 'name' in q or 'patientName' in q or q.get('action') != ['check'] or not q.get('uhid',[''])[0].startswith('ZZTEST-'):
             errors.append('unexpected lookup')
             return route.abort()
         reads.append(q['uhid'][0])
@@ -200,6 +200,17 @@ with sync_playwright() as p:
         enter(identifier)
         submit('Already submitted')
         assert len(writes)==1
+        frame=load()
+        mode='duplicate'
+        before=len(reads)
+        frame.locator('#uhid').fill(identifier+'alone')
+        frame.wait_for_function("document.querySelector('#dupIndicator').dataset.state==='duplicate'")
+        assert len(reads)==before+1 and not frame.locator('#patientName').input_value()
+        frame.locator('#patientName').fill('SYNTHETIC TEST')
+        assert len(reads)==before+1
+        frame.locator('#uhid').fill('')
+        assert not frame.locator('#dupIndicator').is_visible()
+        print('PASS automatic UHID-only check without name or blur, no repeat on focus change')
         for mode in ['duplicate','malformed','denied']:
             frame=load()
             enter(identifier+mode)

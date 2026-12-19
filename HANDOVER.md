@@ -1,3 +1,15 @@
+# APACHE II responsive workspace and records · 19 December 2026
+
+The ICU directory links to /tools/apache-2/?v=sheet-form-7. The guided and all-fields views reuse the original controls and computation. Layout is selected before display and responds to viewport changes without clearing the draft. The four steps group patient details, history and vitals, oxygenation and labs, then review. The score card exposes physiology, age and chronic health contributions. UHID starts a debounced duplicate lookup before a name is entered. The lookup sends only the identifier and current sheet month with connection authentication. A read-only synthetic UHID check passed with the live service.
+
+Records at #records use the existing LIST contract with an operator-entered hospital key. Records are cleared on lock, navigation away and inactivity. This is not individual access control. The legacy shared credential is present in the older website and needs coordinated rotation and access restriction with the original Apps Script owner. Do not publish credentials, patients or screenshots. Do not use the connection key to authorize deletion.
+
+Git history including 7a28766 shows the old Remove control spliced the local KP mortality queue. It did not erase a spreadsheet row. The separate Workspace editor under ops/apache-ii-editor verifies the selected row and requires individual editor access, explicit confirmation, a fresh snapshot and a single-use ticket. Hospital administrator deployment and approval of workbook mappings remain outstanding. No live deletion was performed. No live patient or test row was submitted. The software does not remove backups.
+
+Local Chromium screenshot review included narrow, wide, landscape and desktop layouts. tests/apache-layout.py verified 12 viewport combinations, draft continuity and simulated records, pagination, filters and changed-row refusal. tests/apache-entry.py passed including single-write recovery and the new UHID-only test. tests/apache-editor.cjs passed on fake Sheets. The independent host test passed 22 viewport checks and the generator verified 854 original routes. No physical handset or real editor deployment is claimed.
+
+---
+
 # APACHE II automatic confirmation · 19 December 2026
 
 The operator confirmed that the reported row reached the sheet. The original reply was unavailable, so the specific cause of the missed acknowledgement remains unknown. The ICU form now uses sheet-form-6.
