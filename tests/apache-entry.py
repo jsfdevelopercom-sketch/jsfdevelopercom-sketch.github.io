@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = 'www.silicon-doctor.com'
-URL = 'https://' + HOST + '/tools/apache-2/'
+URL = 'https://' + HOST + '/tools/apache2'
 lookup = '--lookup' in sys.argv
 mode = 'normal'
 writes, reads, errors = [], [], []
@@ -53,6 +53,8 @@ def handle(route):
         return route.abort()
     if u.hostname == HOST:
         path = ROOT / u.path.lstrip('/')
+        if u.path == '/tools/apache2':
+            path = path.with_suffix('.html')
         if path.is_dir():
             path = path / 'index.html'
         if path.is_file():

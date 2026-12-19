@@ -25,7 +25,7 @@ async function mountWorkspace(app) {
   const doc=app.document, by=id=>doc.getElementById(id), form=by('panelForm');
   const css=doc.createElement('link');
   css.rel='stylesheet';
-  css.href=new URL('./studio.css?v=7',location.href).href;
+  css.href='/tools/apache-2/studio.css?v=7';
   const loaded=new Promise((yes,no)=>{css.onload=yes;css.onerror=no;});
   doc.head.append(css);
   await loaded;

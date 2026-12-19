@@ -1,3 +1,13 @@
+# Public tool addresses · 19 December 2026
+
+Share https://www.silicon-doctor.com/tools/apache2 for the hospital form. The ICU directory is /tools/apacheicu. Use /tools/apache3 and /tools/apache4 for the other two bedside links. Share public tool names without query parameters, hyphens or a trailing slash. GitHub Pages serves extensionless paths from flat HTML files. Keep existing folder bookmarks working, including the old ICU links.
+
+The catalog has 848 entries. tool-pages.json retains the clinical service's original routes. scripts/generate_tool_pages.py generates the public path map in tool-addresses.js. Names use lowercase letters and numbers. Eleven repeated names use specialty qualifiers on the second entry. Public address updates from embedded tools still require the exact child origin, window and catalogued route. The clinical service URLs, scoring and Sheets destination remain unchanged.
+
+Run python scripts/generate_tool_pages.py --check and python tests/tool-links.py. The local tests verified all 848 mappings, old bookmarks, direct loads, reloads, the ICU directory and embedded navigation. Local host layout passed 22 checks.
+
+---
+
 # APACHE II responsive workspace and records · 19 December 2026
 
 The ICU directory links to /tools/apache-2/?v=sheet-form-7. The guided and all-fields views reuse the original controls and computation. Layout is selected before display and responds to viewport changes without clearing the draft. The four steps group patient details, history and vitals, oxygenation and labs, then review. The score card exposes physiology, age and chronic health contributions. UHID starts a debounced duplicate lookup before a name is entered. The lookup sends only the identifier and current sheet month with connection authentication. A read-only synthetic UHID check passed with the live service.

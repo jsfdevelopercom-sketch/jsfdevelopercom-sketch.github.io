@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://www.silicon-doctor.com/tools/apache2">
+<script>history.replaceState(history.state, '', '/tools/apache2' + location.hash);</script>
+<title>APACHE II · SiliconDoctor</title>
+<script>
+  // Choose a layout before the calculator first paints. Screen dimensions
+  // describe the device, the viewport describes the available window.
+  function sizeWorkspace() {
+    const width = document.documentElement.clientWidth || innerWidth;
+    const height = innerHeight;
+    const desktop = width >= 1060 && (matchMedia('(any-pointer:fine)').matches ||
+      (screen.width >= 1200 && width >= 1200));
+    document.documentElement.dataset.device = desktop ? 'desktop' :
+      width >= 700 ? 'wide' : width <= 359 ? 'narrow' : 'phone';
+    document.documentElement.dataset.short = String(height < 590);
+  }
+  sizeWorkspace();
+  addEventListener('resize',sizeWorkspace);
+  screen.orientation?.addEventListener('change',sizeWorkspace);
+</script>
+<link rel="preload" href="/tools/apache-2/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/tools/apache-2/studio.css?v=7">
+</head>
+<body class="shell">
+<header class="top"><div class="bound bar">
+<a class="brand" href="/tools/apacheicu" aria-label="SiliconDoctor · All APACHE tools">
+<svg viewBox="0 0 36 36" aria-hidden="true"><rect fill="#087e76" width="36" height="36" rx="11"/><path d="M5 18h7l4-10 5 20 3-10h7" stroke="white" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<span>Silicon<span>Doctor</span></span></a>
+<span class="divider"></span><a class="family" href="/tools/apacheicu">ICU tools</a>
+<div class="spacer"></div>
+<button id="next" class="soft" type="button" hidden>New patient</button>
+<a href="#records" id="recordsLink" class="soft" aria-label="Sheet records" title="Sheet records"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M3 15h18M10 10v10"/></svg><span>Records</span></a>
+<button id="help" class="circle" aria-label="How scoring works" title="How scoring works"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.65 2.65 0 1 1 4.35 2.2C12.5 12.2 12 12.3 12 14m0 3v.1"/></svg></button>
+</div></header>
+<div id="status" role="status" aria-live="polite">Opening the hospital form…</div>
+<iframe id="entry" title="APACHE II bedside entry" allow="microphone 'none'; camera 'none'" referrerpolicy="no-referrer"></iframe>
+<main id="records" class="bound" hidden></main>
+<dialog id="methods" aria-labelledby="methods-title">
+<button class="circle close" aria-label="Close" onclick="this.closest('dialog').close()">×</button>
+<h2 id="methods-title">About APACHE II</h2>
+<p>Acute Physiology and Chronic Health Evaluation II measures severity of illness in adults in intensive care.</p>
+<h3>Which values to enter</h3>
+<p>Use the most abnormal measurements from the first 24 hours in the ICU. Check the units. Use the Glasgow Coma Scale before sedation where available. Missing observations must be reviewed before scoring.</p>
+<h3>How the total is calculated</h3>
+<p>The acute physiology score includes 12 measures, including 15 minus the GCS. Age and chronic health add points. The total ranges from 0 to 71.</p>
+<h3>Interpreting the result</h3>
+<p>The two mortality estimates use broad score bands. They do not predict an individual outcome. Recorded mortality is a separate, observed outcome.</p>
+<p class="muted">Knaus et al. Critical Care Medicine, 1985. <a href="https://pubmed.ncbi.nlm.nih.gov/3928249/" target="_blank" rel="noreferrer">View reference ↗</a></p>
+</dialog>
+<script src="/tools/apache-2/workspace.js?v=8"></script>
+<script src="/tools/apache-2/records.js?v=8"></script>
+<script src="/tools/apache-2/entry.js?v=8"></script>
+</body></html>

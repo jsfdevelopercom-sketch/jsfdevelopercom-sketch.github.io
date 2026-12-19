@@ -80,7 +80,10 @@ function initRecords(app, list, sending) {
   function route() {
     const open=location.hash==='#records';
     if (open && sending()) {history.replaceState(null,'',location.pathname+location.search);return;}
-    if(!open)lock();
+    if(!open){
+      lock();
+      if(location.hash==='#assessment')history.replaceState(history.state,'',location.pathname);
+    }
     document.body.classList.toggle('records-open',open);
     panel.hidden=!open;
     if(open)el('access').focus({preventScroll:true});

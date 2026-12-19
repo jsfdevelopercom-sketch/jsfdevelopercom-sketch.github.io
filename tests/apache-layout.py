@@ -19,6 +19,7 @@ def handle(route):
         return route.abort()
     if url.hostname==host:
         f=root/url.path.lstrip('/')
+        if url.path=='/tools/apache2': f=f.with_suffix('.html')
         if f.is_dir():f=f/'index.html'
         return route.fulfill(path=f) if f.is_file() else route.fulfill(status=404)
     if url.hostname=='script.google.com':
@@ -43,7 +44,7 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={'width':1440,'height':960})
     page.on('pageerror',lambda e:errors.append(e.name))
     page.route('**/*',handle)
-    page.goto('https://'+host+'/tools/apache-2/')
+    page.goto('https://'+host+'/tools/apache2')
     page.wait_for_selector('iframe.ready')
     frame=page.locator('#entry').element_handle().content_frame()
     def snap(name):

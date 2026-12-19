@@ -1,5 +1,5 @@
 /* Keep the original bedside calculation, nine-column row, IST month and
- * Google Apps Script transport together. This wrapper runs only on /apache-2/.
+ * Google Apps Script transport together. This wrapper runs only on /tools/apache2.
  * It never imports a key, configures an endpoint or posts to the score-only API. */
 (() => {
   'use strict';

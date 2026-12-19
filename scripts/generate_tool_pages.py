@@ -1,20 +1,102 @@
 #!/usr/bin/env python3
-"""Generate static GitHub Pages entries from the backend's verified tool routes."""
-import argparse,json,html
+"""Build public tool links while retaining the clinical service's route IDs."""
+import argparse
+import html
+import json
+import re
 from pathlib import Path
-root=Path(__file__).resolve().parents[1]
-p=argparse.ArgumentParser();p.add_argument('--catalogue',type=Path);p.add_argument('--check',action='store_true');a=p.parse_args()
-manifest=root/'tool-pages.json'
-if a.catalogue:
- entries=json.loads(a.catalogue.read_text())['entries'];routes=[{'path':e['path'],'name':e['name']}for e in entries]
- manifest.write_text(json.dumps(routes,ensure_ascii=False,separators=(',',':'))+'\n')
-else:routes=json.loads(manifest.read_text())
-routes += [{'path':'/tools','name':'Clinical tools'},{'path':'/tools/apache','name':'APACHE calculators'}]
-for s,n in [('scorers','Clinical scores'),('calculators','Clinical calculators'),('criteria','Clinical criteria'),('references','Clinical references')]:routes.append({'path':'/tools/'+s,'name':n})
-assert len({e['path']for e in routes})==len(routes)
-for e in routes:
- page=root/e['path'].strip('/')/'index.html'
- content='<!doctype html>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>'+html.escape(e['name'])+' · SiliconDoctor</title>\n<link rel="stylesheet" href="/tool-page.css">\n<script defer src="/tool-page.js"></script>\n<main id="tool-page"></main>\n<noscript>Enable JavaScript to open the calculator.</noscript>\n'
- if a.check:assert page.read_text()==content,page
- else:page.parent.mkdir(parents=True,exist_ok=True);page.write_text(content)
-print(len(routes),'tool addresses', 'verified'if a.check else 'generated')
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / 'tool-pages.json'
+SECTIONS = {'/tools': 'Clinical tools', '/tools/apache': 'APACHE calculators',
+            '/tools/scorers': 'Clinical scores', '/tools/calculators': 'Clinical calculators',
+            '/tools/criteria': 'Clinical criteria', '/tools/references': 'Clinical references'}
+# Eleven names occur twice. Keep the unqualified name for the original entry
+# and use the other specialty instead of leaking its internal registry number.
+SPECIALTY = {
+    'vienna-cats-score-419': 'oncology',
+    'ats-idsa-severe-cap-criteria-572': 'infectiousdiseases',
+    'pediatric-gcs-705': 'pediatrics',
+    'pediatric-trauma-score-706': 'pediatrics',
+    'new-ballard-score-719': 'neonatology',
+    'moca-782': 'geriatrics',
+    'mmse-783': 'geriatrics',
+    'clinical-frailty-scale-786': 'geriatrics',
+    'fried-frailty-phenotype-787': 'geriatrics',
+    'charlson-comorbidity-index-790': 'geriatrics',
+    'ottawa-sah-rule-818': 'emergency',
+}
+NUMERALS = {'ii': '2', 'iii': '3', 'iv': '4', 'vi': '6', 'vii': '7'}
+BEDSIDE = ('apache2', 'apache3', 'apache4', 'apacheicu')
+
+
+def address(path):
+    if path in SECTIONS:
+        return path
+    assert re.fullmatch(r'/tools/[a-z0-9]+(?:-[a-z0-9]+)*', path), path
+    name = path.split('/')[-1]
+    if name in SPECIALTY:
+        name = name.rsplit('-', 1)[0] + '-' + SPECIALTY[name]
+    return '/tools/' + ''.join(NUMERALS.get(word, word) for word in name.split('-'))
+
+
+def wrapper(title, canonical=None):
+    link = ('<link rel="canonical" href="https://www.silicon-doctor.com' + canonical + '">\n'
+            if canonical else '')
+    return ('<!doctype html>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+            '<title>' + html.escape(title) + ' · SiliconDoctor</title>\n' + link +
+            '<link rel="stylesheet" href="/tool-page.css">\n'
+            '<script defer src="/tool-page.js"></script>\n'
+            '<main id="tool-page"></main>\n'
+            '<noscript>Enable JavaScript to open the calculator.</noscript>\n')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--catalogue', type=Path)
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+
+    def output(file, content):
+        if args.check:
+            assert file.read_text() == content, file
+        else:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(content)
+
+    if args.catalogue:
+        entries = json.loads(args.catalogue.read_text())['entries']
+        tools = [{'path': e['path'], 'name': e['name']} for e in entries]
+        output(MANIFEST, json.dumps(tools, ensure_ascii=False, separators=(',', ':')) + '\n')
+    else:
+        tools = json.loads(MANIFEST.read_text())
+    titles = {e['path']: e['name'] for e in tools}
+    assert len(titles) == len(tools) and not titles.keys() & SECTIONS.keys()
+    titles.update(SECTIONS)
+    paths = {path: address(path) for path in titles}
+    assert len(set(paths.values())) == len(paths), 'Public tool name collision'
+    assert '/tools/apacheicu' not in paths.values()
+    addresses = ['// Generated by scripts/generate_tool_pages.py. Clinical route -> public address.',
+                 'export const publicPaths = new Map([']
+    for path, public in paths.items():
+        addresses.append('  ' + json.dumps([path, public]) + ',')
+        # GitHub Pages serves name.html directly at /tools/name. The original
+        # directories remain usable by bookmarks that include the final slash.
+        output(ROOT / path.lstrip('/') / 'index.html', wrapper(titles[path]))
+        if public != path and public.split('/')[-1] not in BEDSIDE:
+            output(ROOT / (public.lstrip('/') + '.html'), wrapper(titles[path], public))
+    output(ROOT / 'tool-addresses.js', '\n'.join(addresses) + '\n]);\n')
+    for slug in BEDSIDE:
+        page = ROOT / 'tools' / (slug + '.html')
+        assert ('href="https://www.silicon-doctor.com/tools/' + slug + '"') in page.read_text()
+        old = ROOT / 'tools' / slug.replace('apache', 'apache-') / 'index.html'
+        output(old, '<!doctype html>\n<meta charset="utf-8">\n<title>APACHE · SiliconDoctor</title>\n'
+               f'<script>location.replace("/tools/{slug}" + location.hash)</script>\n'
+               f'<a href="/tools/{slug}">Open APACHE</a>\n')
+    print(len(tools), 'tools,', len(SECTIONS), 'catalogue pages and the ICU directory',
+          'verified' if args.check else 'generated')
+
+
+if __name__ == '__main__':
+    main()

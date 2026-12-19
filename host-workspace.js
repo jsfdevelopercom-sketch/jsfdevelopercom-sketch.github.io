@@ -19,6 +19,11 @@ document.getElementById('calculatorBack').addEventListener('click',()=>show(curr
 document.getElementById('calculatorNext').addEventListener('click',()=>show(current+1,true));
 for(const button of document.querySelectorAll('[data-maintab]'))button.addEventListener('click',()=>{
  document.querySelector('.host-tools').open=false;
+ // Keep the original workspace and draft mounted when changing panels.
+ if(window===window.top){
+  if(button.dataset.maintab==='form')history.replaceState(history.state,'','/tools/apache2');
+  else if(location.pathname.startsWith('/tools'))history.replaceState(history.state,'','/');
+ }
  document.querySelectorAll('[data-maintab]').forEach(b=>b.setAttribute('aria-current',b===button?'page':'false'));
 });
 const panel=document.getElementById('devPanel');let returnFocus;
@@ -53,6 +58,7 @@ function resumeDoctor(){
 function handshake(){clinicalFrame.contentWindow?.postMessage({type:'SILICONDOCTOR_HOST_READY_V1'},clinicalOrigin);resumeDoctor();}
 for(const button of document.querySelectorAll('[data-clinical-route]'))button.addEventListener('click',()=>{
  const path=button.dataset.clinicalRoute;
+ if(window===window.top&&path!=='/tools'&&location.pathname.startsWith('/tools'))history.replaceState(history.state,'','/');
  const url=new URL(clinicalFrame.src);url.pathname=path;url.search='';clinicalFrame.src=url.href;
  if(button.id!=='mainTabAiDoc')setMainTab('aidoc');
  syncImmersion();handshake();
@@ -79,7 +85,12 @@ show(0);
 // its live iframe or disturbing unsaved calculator input.
 window.addEventListener('message',event=>{
  if(event.source!==clinicalFrame.contentWindow||event.origin!==clinicalOrigin||event.data?.type!=='SILICONDOCTOR_TOOL_ROUTE_V1'||!/^\/tools(?:\/[a-z0-9-]+)?$/.test(event.data.path))return;
- history.replaceState(null,'',event.data.path);
+ if(window!==window.top||CURRENT_MAIN_TAB!=='aidoc')return;
+ const route=event.data.path;
+ import('/tool-addresses.js').then(({publicPaths})=>{
+  const path=publicPaths.get(route);
+  if(path&&CURRENT_MAIN_TAB==='aidoc')history.replaceState(history.state,'',path);
+ });
 });
 
 })();
