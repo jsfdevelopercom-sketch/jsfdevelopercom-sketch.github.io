@@ -1,6 +1,6 @@
 # Tools tab
 
-Direct visits to /tools and /tools/ open the regular SiliconDoctor workspace on its Tools tab. The generated directory entry uses /?panel=tools internally. The host restores /tools and selects the clinical /tools route before the iframe's first request. Individual tool routes and the bedside entry remain separate. Keep this behavior in scripts/generate_tool_pages.py.
+Direct visits to /tools and /tools/ open the regular SiliconDoctor workspace on its Tools tab. The generated directory entry uses /?panel=tools internally. The host restores /tools and selects the clinical /tools route before the iframe's first request. The Tools tab skips the old APACHE storage reset and forced reload. Individual tool routes and the bedside entry remain separate. Keep this behavior in scripts/generate_tool_pages.py.
 
 Local Chromium checks passed for direct visits, reloads, Home and Tools switching, trusted child navigation and 22 host layout checks. The generator verified all 848 tools.
 

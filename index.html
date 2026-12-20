@@ -595,6 +595,8 @@ function hardRefreshWithVersionParam(){
  * - If user performed an explicit reload → wipe entry-related storage
  */
 function applyVersionAndReloadGuards(){
+  // A catalogue visit must never reset browser storage or reload the workspace.
+  if (location.pathname === '/tools') return;
   let prev = null;
   try{ prev = localStorage.getItem("__APACHE_APP_VERSION__"); }catch(_){}
 

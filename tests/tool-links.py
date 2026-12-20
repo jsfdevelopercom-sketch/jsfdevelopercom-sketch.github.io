@@ -54,6 +54,7 @@ with sync_playwright() as p:
         assert page.url==site+paths['/tools/'+expected]
     def child_message(frame,path):
         frame.evaluate("""path=>parent.postMessage({type:'SILICONDOCTOR_TOOL_ROUTE_V1',path},'https://www.silicon-doctor.com')""",path)
+    page.evaluate("localStorage.setItem('workspace-sentinel','keep')")
     for address in ['/tools','/tools/','/tools/index.html']:
         page.goto(site+address)
         page.wait_for_url(site+'/tools')
@@ -63,6 +64,7 @@ with sync_playwright() as p:
         page.reload()
         page.wait_for_url(site+'/tools')
         assert panel.get_attribute('src')==clinical+'/tools'
+        assert page.evaluate("localStorage.getItem('workspace-sentinel')")=='keep'
         page.locator('[data-clinical-route="/home"]').evaluate('button=>button.click()')
         assert page.url==site+'/' and panel.get_attribute('src')==clinical+'/home'
         page.locator('[data-clinical-route="/tools"]').evaluate('button=>button.click()')
