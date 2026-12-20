@@ -81,6 +81,18 @@ def main():
                  'export const publicPaths = new Map([']
     for path, public in paths.items():
         addresses.append('  ' + json.dumps([path, public]) + ',')
+        if path == '/tools':
+            # Keep the catalogue in the regular SiliconDoctor workspace.
+            output(ROOT / 'tools/index.html', '''<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tools · SiliconDoctor</title>
+<link rel="canonical" href="https://www.silicon-doctor.com/tools">
+<script>location.replace("/?panel=tools")</script>
+<a href="/?panel=tools">Open SiliconDoctor Tools</a>
+''')
+            continue
         # GitHub Pages serves name.html directly at /tools/name. The original
         # directories remain usable by bookmarks that include the final slash.
         output(ROOT / path.lstrip('/') / 'index.html', wrapper(titles[path]))

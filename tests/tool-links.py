@@ -54,7 +54,20 @@ with sync_playwright() as p:
         assert page.url==site+paths['/tools/'+expected]
     def child_message(frame,path):
         frame.evaluate("""path=>parent.postMessage({type:'SILICONDOCTOR_TOOL_ROUTE_V1',path},'https://www.silicon-doctor.com')""",path)
-    for container,selector in [('/tools/','#tool-page iframe'),('/','#panelAiDoc iframe')]:
+    for address in ['/tools','/tools/','/tools/index.html']:
+        page.goto(site+address)
+        page.wait_for_url(site+'/tools')
+        panel=page.locator('#panelAiDoc iframe')
+        assert panel.get_attribute('src')==clinical+'/tools'
+        assert panel.is_visible()
+        page.reload()
+        page.wait_for_url(site+'/tools')
+        assert panel.get_attribute('src')==clinical+'/tools'
+        page.locator('[data-clinical-route="/home"]').evaluate('button=>button.click()')
+        assert page.url==site+'/' and panel.get_attribute('src')==clinical+'/home'
+        page.locator('[data-clinical-route="/tools"]').evaluate('button=>button.click()')
+        assert panel.get_attribute('src')==clinical+'/tools'
+    for container,selector in [('/tools/scorers/','#tool-page iframe'),('/tools/','#panelAiDoc iframe'),('/','#panelAiDoc iframe')]:
         page.goto(site+container)
         frame=page.wait_for_selector(selector).content_frame()
         child_message(frame,'/tools/sofa-2')
